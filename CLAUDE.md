@@ -11,11 +11,13 @@ repository. That file is a verbatim copy: change it in `tweggen/cyber` and re-co
 here. This file covers what this repository is and how to build and test it; thinktank covers why.
 For this repository specifically:
 
-- **Tracker: none yet.** Until the YouTrack project exists, `NASSAU-PROCESS.md` §3's ticket steps
-  cannot be followed, and the gate tables inside `docs/plan-*.md` are the only record of what was
-  done and how it was proved. Creating it is the next process step; when it exists, name the
-  project key, the state field, the queue tag and the thinktank notebook here, and say whether the
-  workflow has a shaping stage (§3.2 covers both cases).
+- **Tracker:** YouTrack project `BAK`; the state field is **State** — YouTrack's stock name, where
+  CYB renamed its own to `Stage` — the queue tag `agent-ready`, and a raw ticket waits in
+  **Refine**, not claimable, until a human gives it acceptance criteria, scope and priority
+  (CYB-504). Crew reads those names from the workflow entry at `/projects/BAK/workflow` in the
+  notebook, never from this file, so a rename belongs there and `crew_mcp.py --doctor` is what
+  checks the project against it. Thinktank notebook: being created 2026-12-24 — name it here once
+  it exists.
 - **A fresh worktree does not build.** `external/OAuth2` is a submodule and `Backer.sln`
   references `external/OAuth2/OAuth2/OAuth2.csproj`, so the worktree command in
   `NASSAU-PROCESS.md` §3.4 leaves it empty and every build stops with
