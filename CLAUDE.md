@@ -2,6 +2,68 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+## Process
+
+**How work is done here — tickets, worktrees, implementer and reviewer roles, plans and owner
+approval, PRs, what happens after a merge, safety, where knowledge goes — is
+[`NASSAU-PROCESS.md`](NASSAU-PROCESS.md)**, the studio-wide process shared by every Nassau
+repository. That file is a verbatim copy: change it in `tweggen/cyber` and re-copy, never edit it
+here. This file covers what this repository is and how to build and test it; thinktank covers why.
+For this repository specifically:
+
+- **Tracker: none yet.** Until the YouTrack project exists, `NASSAU-PROCESS.md` §3's ticket steps
+  cannot be followed, and the gate tables inside `docs/plan-*.md` are the only record of what was
+  done and how it was proved. Creating it is the next process step; when it exists, name the
+  project key, the state field, the queue tag and the thinktank notebook here, and say whether the
+  workflow has a shaping stage (§3.2 covers both cases).
+- **A fresh worktree does not build.** `external/OAuth2` is a submodule and `Backer.sln`
+  references `external/OAuth2/OAuth2/OAuth2.csproj`, so the worktree command in
+  `NASSAU-PROCESS.md` §3.4 leaves it empty and every build stops with
+  `error MSB3202: The project file … was not found`. Run
+  `git submodule update --init --recursive` in the new worktree before anything else.
+- **The SDK is pinned.** `global.json` asks for a 9.0.3xx SDK; with only the .NET 10 SDK present
+  every `dotnet` command fails with "A compatible .NET SDK was not found" before it reads a single
+  project. (The pinned patch version and the one named under Technology Stack below disagree —
+  whichever is right, the band is 9.0.3xx.)
+- **Test before a PR: one project per `dotnet test`.** The three-project command in `CLAUDE.md`
+  and `docs/TESTING.md` fails with `MSB1008: Only one project can be specified` and always has.
+  On Linux `dotnet test Backer.sln` cannot run at all — `BackerControl` targets `net9.0-windows`
+  and stops the build with `NETSDK1100` — so run the projects your change touched, one at a time:
+  `for p in Hannibal.Tests WorkerRClone.Tests Tools.Tests WorkerGit.Tests; do dotnet test tests/$p/; done`.
+  Three failures on Linux are expected and are not yours: both
+  `GitRemoteUrlTests.Normalize_FilesystemRootHost_*` cases resolve a `D:/…` path against the
+  working directory, and one `WorkerGit.Tests` case needs an executable `.cmd` stub. Green
+  otherwise, measured 2026-12-24: 92/94, 63 + 1 skipped, 9/9, 28 + 1 skipped. `Hannibal.IntegrationTests`
+  and `Backer.E2ETests` need a local PostgreSQL and skip cleanly without one.
+- **No CI.** There is no `.github/`, so nothing checks a PR and `NASSAU-PROCESS.md` §9's CI
+  guidance does not apply yet. The migration-snapshot test, the suites and the installer are worth
+  exactly the run you did by hand, so the PR description says which suites were run and on which
+  operating system.
+- **Plans and documentation:** a plan is `docs/plan-<topic>.md` and it stays there after it ships
+  — its gate table is updated in place and is the record of what was met and how it was proved
+  (`docs/plan-phase2-gates.md`). There is no `proposed/planned/done` move. After a change, update
+  `CLAUDE.md` first, then `README.md`, then the documents the change touches.
+- **Code hygiene:** prefer a pattern already in the codebase; delete unused code outright instead
+  of keeping a compatibility shim; no error handling for states that cannot occur; no utility
+  written for a single call site.
+- **Never apply a migration with the ef CLI.** `dotnet ef database update` resolves its connection
+  from `ConnectionStrings:DefaultConnection`, else `HANNIBAL_DB_CONNECTION` — which is what the
+  live deployment uses — so run from a shell that has it set, the command migrates a machine
+  people's backups depend on. The ef CLI is for *authoring* a migration
+  (`dotnet ef migrations add`); applying one is `StartupMigrator`'s job at startup, see
+  "Database Migrations" below.
+- **Merge shape:** every PR so far has landed as a merge commit with the branch commits on `main`
+  under their original ids, but all three merge buttons stay enabled, so verify rather than assume
+  — `gh pr view <n> --json state,mergeCommit`, then
+  `git merge-base --is-ancestor <oid> origin/main`, which answers either shape.
+- **Deployed revision: not answerable yet.** `GET /version` on the agent
+  (`BackerAgent/Program.cs:293`) exists to say which commit a machine runs, but
+  `Tools/VersionInfo.cs` reads `AssemblyMetadata` attributes that nothing injects — the
+  `Directory.Build.props` its doc comment names is not in the repository — so it returns null
+  commit, null branch and `BuildTime` `0001-01-01`, and `BackerInstaller.iss` ships a fixed
+  `AppVersion=1.0`. Until that is fixed, `NASSAU-PROCESS.md` §5 ("before saying a fix is live")
+  has nothing to compare, and no client machine can be asked what it is running.
+
 ## Project Overview
 
 Backer is a distributed backup/file synchronization system supporting multiple workstations, cloud providers (OneDrive, Dropbox, Google Drive), local NAS devices, and Nextcloud. The system uses rclone as the underlying file transfer engine.
