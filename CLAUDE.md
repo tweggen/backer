@@ -91,14 +91,15 @@ dotnet build Backer.sln -c Release
 # Run all tests (see docs/TESTING.md)
 dotnet test Backer.sln
 
-# Run unit tests only - no database needed
-dotnet test tests/Hannibal.Tests/ tests/WorkerRClone.Tests/ tests/Tools.Tests/
+# Run unit tests only - no database needed; one project per dotnet test
+for p in Hannibal.Tests WorkerRClone.Tests Tools.Tests WorkerGit.Tests; do dotnet test tests/$p/; done
 
 # Run a single test
 dotnet test tests/Hannibal.Tests/ --filter "FullyQualifiedName~TestMethodName"
 
-# Apply database migrations (from Hannibal project)
-dotnet ef database update --project application/Hannibal/
+# Author a database migration. Never apply one with the ef CLI: StartupMigrator
+# does that at startup, see "Database Migrations" below
+dotnet ef migrations add <Name> --project application/Hannibal/
 
 # Run individual projects
 dotnet run --project Api/                    # Web API
