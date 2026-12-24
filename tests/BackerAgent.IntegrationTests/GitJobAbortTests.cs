@@ -12,7 +12,7 @@ using Xunit;
 namespace BackerAgent.IntegrationTests;
 
 /// <summary>
-/// Gate D AC13 (docs/plan-git-repo-storage.md): aborting a git job kills the
+/// Gate D AC13 (plan-git-repo-storage.md): aborting a git job kills the
 /// in-flight child git process, reports <c>Cancelled</c> back to Hannibal,
 /// and leaves the destination bare repository ref-identical to its pre-run
 /// state - and the abort routing (<c>BackerAgent.Hubs.BackerControlHub.AbortJob</c>,

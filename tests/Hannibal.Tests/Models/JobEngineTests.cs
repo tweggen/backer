@@ -4,7 +4,7 @@ using Hannibal.Models;
 namespace Hannibal.Tests.Models;
 
 /// <summary>
-/// Gate B AC1 (docs/plan-git-repo-storage.md): the pure classifier that
+/// Gate B AC1 (plan-git-repo-storage.md): the pure classifier that
 /// decides which transfer engine a (source, destination) technology pair
 /// needs, and the git remote URL normalizer used both by Gate B's
 /// self-mirror rejection and later gates' run-time guard.
@@ -59,7 +59,7 @@ public class JobEngineClassifierTests
 }
 
 /// <summary>
-/// Gate C AC2 (docs/plan-git-repo-storage.md): the capability parser that
+/// Gate C AC2 (plan-git-repo-storage.md): the capability parser that
 /// decides which engines an agent can run, with the legacy mapping that keeps
 /// old field agents (sending "use_me", "" or null) receiving exactly the
 /// rclone jobs they always could.

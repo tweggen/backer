@@ -13,7 +13,7 @@ using WorkerRClone.Models;
 namespace Backer.E2ETests;
 
 /// <summary>
-/// Gate 3 of <c>docs/plan-e2e-test-harness.md</c>: the real API and the real
+/// Gate 3 of <c>plan-e2e-test-harness.md</c>: the real API and the real
 /// agent in one process, joined by the API's <c>TestServer</c> handler, with a
 /// stubbed rclone at the far end.
 ///

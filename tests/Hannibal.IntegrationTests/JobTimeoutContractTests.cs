@@ -10,7 +10,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Hannibal.IntegrationTests;
 
 /// <summary>
-/// docs/plan-e2e-test-harness.md Gate 5 AC5 - the server times out silent
+/// plan-e2e-test-harness.md Gate 5 AC5 - the server times out silent
 /// jobs. Pins the actual behaviour of <c>_gatherEndpointAccess</c>
 /// (application/Hannibal/Services/HannibalServiceJobs.cs:236-314), which runs
 /// on every <c>AcquireNextJobAsync</c> call and, for the *calling user's own*
@@ -29,7 +29,7 @@ namespace Hannibal.IntegrationTests;
 /// endpoints is no longer blocked by it on the very next acquire call.
 ///
 /// This is the contract the upcoming git engine's heartbeat
-/// (docs/plan-git-repo-storage.md §6 "Heartbeat") exists to satisfy: keep
+/// (plan-git-repo-storage.md §6 "Heartbeat") exists to satisfy: keep
 /// LastReported fresh, or the server declares the job dead and frees its
 /// endpoints out from under you.
 ///

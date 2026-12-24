@@ -12,7 +12,7 @@ using Microsoft.Extensions.Time.Testing;
 namespace Hannibal.IntegrationTests;
 
 /// <summary>
-/// docs/plan-e2e-test-harness.md Gate 4 - Scheduler determinism.
+/// plan-e2e-test-harness.md Gate 4 - Scheduler determinism.
 ///
 /// <see cref="RuleScheduler"/> now takes a <see cref="TimeProvider"/> (all
 /// seventeen former <c>DateTime.UtcNow</c> reads go through it - the plan text

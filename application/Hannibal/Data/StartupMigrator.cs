@@ -12,7 +12,7 @@ namespace Hannibal.Data;
 /// a PostgreSQL that was still starting killed the container) and
 /// <c>EnsureCreatedAsync</c> (which creates schema without migration history
 /// and thereby poisons the database for every future <c>Migrate()</c>).
-/// See <c>docs/plan-db-migration-strategy.md</c> for the full story.</para>
+/// See <c>docs/roadmap/done/plan-db-migration-strategy.md</c> for the full story.</para>
 /// </summary>
 public static class StartupMigrator
 {
@@ -98,7 +98,7 @@ public static class StartupMigrator
                 "The database contains tables but no migration history "
                 + "(__EFMigrationsHistory is missing or empty), so migrations cannot "
                 + "be applied to it. Do not wipe it. Follow the baseline runbook in "
-                + "docs/plan-db-migration-strategy.md (Gate M2) to record the "
+                + "docs/roadmap/done/plan-db-migration-strategy.md (Gate M2) to record the "
                 + "migrations whose schema is already present.");
         }
 

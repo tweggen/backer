@@ -11,7 +11,7 @@ using Xunit;
 namespace Backer.E2ETests;
 
 /// <summary>
-/// Gate D's reason to exist (docs/plan-git-repo-storage.md): a git+git Copy
+/// Gate D's reason to exist (plan-git-repo-storage.md): a git+git Copy
 /// rule, now allowed by the Gate D flip in
 /// <c>HannibalServiceRules._validateRuleEndpoints</c>, created entirely over
 /// REST, runs end to end through the real scheduler, the real agent and the
@@ -93,7 +93,7 @@ public class GitMirrorHappyPathTests
     }
 
     /// <summary>
-    /// docs/plan-git-repo-storage.md Gate F AC1 (the full-loop half): once the
+    /// plan-git-repo-storage.md Gate F AC1 (the full-loop half): once the
     /// first mirror has completed <c>DoneSuccess</c>, a SECOND job for the
     /// same rule - the source unchanged in between - must also complete
     /// <c>DoneSuccess</c>, but through the §4 "already in sync" fast path:

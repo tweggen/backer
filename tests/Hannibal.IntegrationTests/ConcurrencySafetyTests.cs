@@ -10,11 +10,11 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Hannibal.IntegrationTests;
 
 /// <summary>
-/// docs/plan-e2e-test-harness.md Gate 6 - Concurrency and safety. Pins the
+/// plan-e2e-test-harness.md Gate 6 - Concurrency and safety. Pins the
 /// acquisition semantics of <c>HannibalService.AcquireNextJobAsync</c>
 /// (application/Hannibal/Services/HannibalServiceJobs.cs) against the real
 /// API + PostgreSQL, as the regression net under the capability filter added
-/// by docs/plan-git-repo-storage.md Gate C and the coming git engine.
+/// by plan-git-repo-storage.md Gate C and the coming git engine.
 ///
 /// Rows are seeded directly through the DbContext, exactly like
 /// <see cref="JobAcquisitionCapabilityTests"/> - the scheduler is removed in

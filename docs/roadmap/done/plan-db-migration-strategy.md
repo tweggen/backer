@@ -4,7 +4,7 @@ Status: executed 2026-08-21 — M1 and M3 shipped, the M2 diagnosis found
 production fully migrated (no baseline needed), the post-merge Coolify
 redeploy was observed clean, and M4 recorded the rules in `CLAUDE.md` and
 `docs/TESTING.md`. Open: only M2 AC1, the `pg_dump` backup as a standing
-part of the deploy runbook.
+part of the deploy runbook (BAK-77).
 
 ## Context
 

@@ -3,7 +3,7 @@
 Seven test projects, all `net9.0` + xUnit 2.9.2 + FluentAssertions 6.12.0.
 NSubstitute 5.3.0 is the mocking library (chosen because the vendored
 `external/OAuth2` fork already uses it). The layered design (stub rclone,
-hosted agent, full loop) is documented in `docs/plan-e2e-test-harness.md`.
+hosted agent, full loop) is documented in `docs/roadmap/planned/plan-e2e-test-harness.md`.
 
 | Project | Tests | Needs |
 |---|---|---|
@@ -109,7 +109,7 @@ in memory and:
 
 ## Database migrations
 
-The strategy and its history are in `docs/plan-db-migration-strategy.md`.
+The strategy and its history are in `docs/roadmap/done/plan-db-migration-strategy.md`.
 The rules it established:
 
 - **Every schema change ships as a migration in the same PR:**

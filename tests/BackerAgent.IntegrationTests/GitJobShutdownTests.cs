@@ -10,7 +10,7 @@ using Xunit;
 namespace BackerAgent.IntegrationTests;
 
 /// <summary>
-/// Gate D AC14 (docs/plan-git-repo-storage.md): <c>GitWorkerService.StopAsync</c>
+/// Gate D AC14 (plan-git-repo-storage.md): <c>GitWorkerService.StopAsync</c>
 /// reports every in-flight git job back to Hannibal as <c>DoneFailure</c> and
 /// kills its child git process - shutdown parity with
 /// <c>RCloneService.cs:2043-2102</c>. Same "held stub" trick as

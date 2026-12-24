@@ -9,7 +9,7 @@ using Xunit;
 namespace Hannibal.IntegrationTests;
 
 /// <summary>
-/// Gate M1 of <c>docs/plan-db-migration-strategy.md</c>: the startup migrator
+/// Gate M1 of <c>plan-db-migration-strategy.md</c>: the startup migrator
 /// creates and migrates a fresh database, refuses a database poisoned by
 /// <c>EnsureCreated</c> with the runbook error instead of a raw
 /// "relation already exists", and gives up on an unreachable server with a

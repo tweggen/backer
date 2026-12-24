@@ -7,7 +7,7 @@ using Xunit;
 namespace WorkerRClone.Tests.Client;
 
 /// <summary>
-/// Gate 1 of <c>docs/plan-e2e-test-harness.md</c>: proves <see cref="RCloneStub"/>
+/// Gate 1 of <c>plan-e2e-test-harness.md</c>: proves <see cref="RCloneStub"/>
 /// is a usable stand-in for rclone's remote-control API.
 ///
 /// <para>Every test here drives the <b>real</b> <see cref="RCloneClient"/> - the
