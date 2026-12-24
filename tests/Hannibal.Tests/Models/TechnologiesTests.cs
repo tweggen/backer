@@ -5,7 +5,7 @@ namespace Hannibal.Tests.Models;
 
 /// <summary>
 /// Gate A AC1: the predicate that keeps non-rclone storages out of
-/// rclone.conf (docs/plan-git-repo-storage.md, RCloneService.cs filter).
+/// rclone.conf (plan-git-repo-storage.md, RCloneService.cs filter).
 /// </summary>
 public class TechnologiesTests
 {

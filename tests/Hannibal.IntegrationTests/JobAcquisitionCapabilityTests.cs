@@ -10,7 +10,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Hannibal.IntegrationTests;
 
 /// <summary>
-/// Gate C (docs/plan-git-repo-storage.md): job acquisition becomes
+/// Gate C (plan-git-repo-storage.md): job acquisition becomes
 /// capability-aware. Rows are seeded directly through the DbContext rather
 /// than through the rule-creation API - Gate B rejects git+git rules by
 /// design, but a Job can still be seeded to exercise the acquisition filter

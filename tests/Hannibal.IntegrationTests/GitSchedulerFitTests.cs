@@ -10,7 +10,7 @@ using Microsoft.Extensions.Time.Testing;
 namespace Hannibal.IntegrationTests;
 
 /// <summary>
-/// docs/plan-git-repo-storage.md Gate F - "scheduler fit": a git rule behaves
+/// plan-git-repo-storage.md Gate F - "scheduler fit": a git rule behaves
 /// like any other rule under the real <see cref="RuleScheduler"/> +
 /// <see cref="ScheduleCalculator"/>. This mirrors
 /// <see cref="SchedulerDeterminismTests"/>'s AC2/AC3 exactly (same

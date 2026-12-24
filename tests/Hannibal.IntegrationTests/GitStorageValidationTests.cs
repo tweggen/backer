@@ -6,7 +6,7 @@ using Hannibal.Models;
 namespace Hannibal.IntegrationTests;
 
 /// <summary>
-/// Gate A AC2/AC3 (docs/plan-git-repo-storage.md): a git Storage and its
+/// Gate A AC2/AC3 (plan-git-repo-storage.md): a git Storage and its
 /// Endpoints round-trip through the API, and the new server-side validation -
 /// the codebase's first - rejects malformed input with a 4xx naming the
 /// offending field, while every pre-existing technology is unaffected.

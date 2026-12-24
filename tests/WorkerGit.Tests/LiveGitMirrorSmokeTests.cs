@@ -166,7 +166,7 @@ public sealed class LiveGitMirrorSmokeTests : IDisposable
             + "(record in Gate H AC3 whether this forge reserves refs/pull/* the way GitHub does)");
 
         // --- Gate H AC4: observations to transcribe into the plan document ---
-        _output.WriteLine("=== Gate H AC4 observations (record these in docs/plan-git-repo-storage.md) ===");
+        _output.WriteLine("=== Gate H AC4 observations (record these in plan-git-repo-storage.md) ===");
         _output.WriteLine($"Source:                        {request.Source.RemoteUrl}");
         _output.WriteLine($"Destination:                   {request.Destination.RemoteUrl}");
         _output.WriteLine($"Mirrored ref count:            {sourceRefs.Count}");

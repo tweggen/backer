@@ -1,6 +1,8 @@
 # Git repositories as backup source and target
 
-Status: in execution since 2026-08-21, gate by gate — see §"Execution order".
+Status: implemented — gates A–I merged by 2026-08-22, executed gate by gate as
+§"Execution order" describes. Open: the manual checks in gates G (AC1, AC3),
+H (AC2–AC4) and I (AC4), tracked in BAK-78.
 Revision 3 (2026-08-21) — the e2e harness gates 1–3 are merged, so revision
 2's "no in-process agent harness" constraints are lifted where noted below,
 and the interleaving with the remaining harness gates is now explicit.
@@ -175,7 +177,7 @@ since):
 (`tests/TestSupport.Agent/`), the scriptable rclone stub
 (`tests/TestSupport.RClone/`), and the full-loop suite
 (`tests/Backer.E2ETests/`), from gates 1–3 of
-`docs/plan-e2e-test-harness.md`. Acceptance criteria below that revision 2
+`docs/roadmap/planned/plan-e2e-test-harness.md`. Acceptance criteria below that revision 2
 had to phrase as manual smoke runs are restated against that harness.
 
 ### Adjacent defect this work must route around (not fix)
@@ -596,7 +598,7 @@ and a double-grant race (read-then-write claim; two concurrent acquires
 both won the same job 27/27 on a cold host — the claim is now an atomic
 conditional `ExecuteUpdateAsync`, which also resolved the old `TXWTODO` so
 the earliest-`StartFrom` eligible candidate wins instead of the last). See
-`docs/plan-e2e-test-harness.md` Gate 6 for the findings' detail. New tests:
+`docs/roadmap/planned/plan-e2e-test-harness.md` Gate 6 for the findings' detail. New tests:
 `AgentCapabilitiesTests` (unit), `JobAcquisitionCapabilityTests`
 (integration). Suite: **241 passed, 1 skipped** (90/64/9/59/16/4), up from
 214/1.
@@ -831,7 +833,7 @@ document).
 
 ### Gate H — opt-in live smoke test — **test shipped + AC1 MET (2026-08-21); ACs 2–4 await the live run**
 
-Following `docs/plan-phase2-gates.md` Gate F's convention: runs only when
+Following `docs/roadmap/done/plan-phase2-gates.md` Gate F's convention: runs only when
 environment variables supply real credentials, skips cleanly otherwise.
 
 **Acceptance**

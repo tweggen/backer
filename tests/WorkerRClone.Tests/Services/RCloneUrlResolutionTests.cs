@@ -5,7 +5,7 @@ using Xunit;
 namespace WorkerRClone.Tests.Services;
 
 /// <summary>
-/// Gate 2 of <c>docs/plan-e2e-test-harness.md</c>: how the agent decides where
+/// Gate 2 of <c>plan-e2e-test-harness.md</c>: how the agent decides where
 /// rclone's remote control lives.
 ///
 /// <para>Before this work the address was effectively hardcoded. The URL

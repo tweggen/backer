@@ -50,10 +50,13 @@ For this repository specifically:
   guidance does not apply yet. The migration-snapshot test, the suites and the installer are worth
   exactly the run you did by hand, so the PR description says which suites were run and on which
   operating system.
-- **Plans and documentation:** a plan is `docs/plan-<topic>.md` and it stays there after it ships
-  — its gate table is updated in place and is the record of what was met and how it was proved
-  (`docs/plan-phase2-gates.md`). There is no `proposed/planned/done` move. After a change, update
-  `CLAUDE.md` first, then `README.md`, then the documents the change touches.
+- **Plans and documentation:** a plan is `plan-<topic>.md` in `docs/roadmap/` — `proposed/` while
+  it is being written, `planned/` once the owner has approved it, `done/` after the implementation
+  merges; `git mv` the file and keep its name. Its gates are updated in place and are the record of
+  what was met and how it was proved (`docs/roadmap/done/plan-phase2-gates.md`), and its status line
+  names the ticket for anything still open. Code comments cite a plan by file name only, so moving
+  it touches no code. After a change, update `CLAUDE.md` first, then `README.md`, then the documents
+  the change touches.
 - **Code hygiene:** prefer a pattern already in the codebase; delete unused code outright instead
   of keeping a compatibility shim; no error handling for states that cannot occur; no utility
   written for a single call site.
@@ -237,8 +240,8 @@ Every schema change ships as an EF migration in the same PR
 no-database unit test fails the suite when the model drifts from the
 migration snapshot. Never use `EnsureCreated`; the startup path is
 `StartupMigrator` (`application/Hannibal/Data/StartupMigrator.cs`).
-Deploy runbook and rationale: `docs/plan-db-migration-strategy.md` and
-`docs/TESTING.md`.
+Deploy runbook and rationale:
+`docs/roadmap/done/plan-db-migration-strategy.md` and `docs/TESTING.md`.
 
 ## Testing
 

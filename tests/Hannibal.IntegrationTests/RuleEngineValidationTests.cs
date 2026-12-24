@@ -6,7 +6,7 @@ using Hannibal.Models;
 namespace Hannibal.IntegrationTests;
 
 /// <summary>
-/// Gate B (docs/plan-git-repo-storage.md): the server classifies which
+/// Gate B (plan-git-repo-storage.md): the server classifies which
 /// engine a rule's endpoint pair needs and rejects every rule no engine can
 /// run - mixed git/non-git pairs because they are unsupportable, git+git
 /// pairs because the engine does not exist yet (Gate D flips that one to

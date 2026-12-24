@@ -1,10 +1,11 @@
 # End-to-end test harness
 
-Status: planned, not yet executed.
+Status: partly executed — gates 1–4 and 6 met by 2026-08-21, and AC5 of gate 5.
+Open: the rest of gate 5 and gates 7–10, tracked in BAK-79.
 
 ## Context
 
-Before the git-storage work (`docs/plan-git-repo-storage.md`) adds a *second*
+Before the git-storage work (`docs/roadmap/done/plan-git-repo-storage.md`) adds a *second*
 transfer engine, there needs to be a harness that can prove a job travels the
 whole way: browser → Poe → Api → PostgreSQL → SignalR → BackerAgent →
 transfer engine → report → PostgreSQL. Today half of that path has no
@@ -46,7 +47,7 @@ What has no coverage at all:
   1. `BackerAgent/Program.cs` has no `public partial class Program` (only
      `Api/Program.cs:821` does) and ends with
      `await app.StartAsync(); await app.WaitForShutdownAsync();` — exactly the
-     pattern `docs/plan-phase2-gates.md` Gate A had to replace in `Api` with
+     pattern `docs/roadmap/done/plan-phase2-gates.md` Gate A had to replace in `Api` with
      `app.Run()` to make it hostable.
   2. `IRCloneClient` (`worker/WorkerRClone/Client/IRCloneClient.cs:3`) exists
      but is **never used**: all seven construction sites do
@@ -419,7 +420,7 @@ totals: **152 passed, 1 skipped, 153 total.**
   120-second safety-net poll (`_jobPollInterval`, `RCloneService.cs:64`).
   Wiring it took the full-loop suite from 77 s to 17 s.
 
-### Gate 4 — Scheduler determinism
+### Gate 4 — Scheduler determinism — **MET (2026-08-21)**
 
 Seam 5 (`TimeProvider` in `RuleScheduler`), and the scheduler enabled in
 full-loop tests.
@@ -457,13 +458,13 @@ anti-starvation escalation is unreachable — `ProcessReadyRulesAsync`
 removes the rule from `_scheduledRules` before `AreDependenciesSatisfied`
 (its only caller path) looks the entry up, so `DependencyDeferredSince` is
 never stamped and the starvation escape never fires, no matter how long a
-rule is deferred. This corroborates `docs/plan-job-dependency-ordering.md`'s
-"layer 1 is not a dependency mechanism" diagnosis and belongs to that
-plan's fix, not this gate. Suite: **296 passed, 1 skipped**.
+rule is deferred. This corroborates the "layer 1 is not a dependency
+mechanism" diagnosis of a draft plan on job dependency ordering that was never
+committed; the fix is tracked in BAK-81, not in this gate. Suite: **296 passed, 1 skipped**.
 
-### Gate 5 — Failure and re-auth paths
+### Gate 5 — Failure and re-auth paths — **AC5 MET (2026-08-21); the rest open**
 
-The paths `docs/plan-onedrive-oauth2-reauth.md` and `docs/plan-phase2-gates.md`
+The paths `docs/roadmap/planned/plan-onedrive-oauth2-reauth.md` and `docs/roadmap/done/plan-phase2-gates.md`
 were about, now testable end to end.
 
 **Acceptance**
@@ -495,7 +496,7 @@ were about, now testable end to end.
    `StorageReauthenticated` broadcast received by a real SignalR client, agent
    reloads storages (`RCloneService.cs:1535`) and the next job succeeds.
 
-### Gate 6 — Concurrency and safety
+### Gate 6 — Concurrency and safety — **MET (2026-08-21)**
 
 **Acceptance**
 1. Two agents, one ready job: exactly one acquires it; the other gets the
@@ -507,7 +508,7 @@ were about, now testable end to end.
    never receives that job (`HannibalServiceJobs.cs:144-158`).
 4. User isolation: user A's agent never receives user B's job — extending
    `HostIsolationTests` to the full loop.
-5. Capability filtering, once `docs/plan-git-repo-storage.md` Gate C lands,
+5. Capability filtering, once `docs/roadmap/done/plan-git-repo-storage.md` Gate C lands,
    plugs into this same suite. Stated here so the seam is designed for it now.
 
 **Result (2026-08-21) — MET**, landed alongside git-plan Gate C in
@@ -612,7 +613,7 @@ stack.
 
 The git plan does **not** need all ten gates. It needs:
 
-- **Gates 1–3** before `docs/plan-git-repo-storage.md` Gate D, so the git
+- **Gates 1–3** before `docs/roadmap/done/plan-git-repo-storage.md` Gate D, so the git
   engine is built against a working full-loop harness rather than after it.
 - **Gate 4** before that plan's Gate F (scheduler fit) — otherwise the
   scheduler ACs there are untestable.

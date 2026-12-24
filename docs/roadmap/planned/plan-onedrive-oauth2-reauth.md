@@ -1,6 +1,6 @@
 # OneDrive OAuth2 Re-Auth — Analysis & Remediation Plan
 
-Status: **Phase 1 committed 2026-08-01 (`4314499`). Phase 2 implemented 2026-08-02 (uncommitted) — see `docs/plan-phase2-gates.md` for gates, acceptance criteria and the verification log. Phase 3 pending.** Phase 0 (rotating the Azure client secret) is the operator's action and is not tracked here. Root cause CONFIRMED (2026-08-01): the Azure app-registration **client secret had expired** (~2026-07-16). This broke both token refresh and re-authentication (`invalid_client` on every token exchange), and a stack of code defects made the failure completely silent in the UI and logs.
+Status: **Phase 1 committed 2026-08-01 (`4314499`). Phase 2 committed 2026-08-02 (`e1b4db5`) — see `docs/roadmap/done/plan-phase2-gates.md` for gates, acceptance criteria and the verification log. Phase 3 pending (BAK-80).** Phase 0 (rotating the Azure client secret) is the operator's action and is not tracked here. Root cause CONFIRMED (2026-08-01): the Azure app-registration **client secret had expired** (~2026-07-16). This broke both token refresh and re-authentication (`invalid_client` on every token exchange), and a stack of code defects made the failure completely silent in the UI and logs.
 
 ## Context
 
@@ -47,7 +47,7 @@ Each is small and independent:
 
 Delivered: 36 tests → **104** (103 passing, 1 opt-in live check skipped) across
 four projects. Details, acceptance criteria and evidence in
-`docs/plan-phase2-gates.md`; how to run them in `docs/TESTING.md`.
+`docs/roadmap/done/plan-phase2-gates.md`; how to run them in `docs/TESTING.md`.
 
 
 1. **DB fixture**: xUnit `ICollectionFixture` in a new `tests/Hannibal.IntegrationTests` project — connects to local Postgres, creates a throwaway DB per run, runs `Database.Migrate()`, drops on dispose.

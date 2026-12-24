@@ -1,6 +1,9 @@
 # Phase 2 — Test Harness: Gates & Acceptance Criteria
 
-Companion to `docs/plan-onedrive-oauth2-reauth.md` §"Phase 2". Each gate is
+Status: implemented 2026-08-02 (`e1b4db5`), all gates met. The findings it left
+open are tracked in BAK-82 (items 1–3), BAK-76 (item 4) and BAK-75 (item 5).
+
+Companion to `docs/roadmap/planned/plan-onedrive-oauth2-reauth.md` §"Phase 2". Each gate is
 independently verifiable. A gate is **met** only when every acceptance
 criterion below it is demonstrably true (command output, not assertion).
 

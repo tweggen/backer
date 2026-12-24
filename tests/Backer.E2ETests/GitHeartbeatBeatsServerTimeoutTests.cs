@@ -9,7 +9,7 @@ using Xunit;
 namespace Backer.E2ETests;
 
 /// <summary>
-/// Gate D AC8 (docs/plan-git-repo-storage.md): the git engine's heartbeat
+/// Gate D AC8 (plan-git-repo-storage.md): the git engine's heartbeat
 /// (<c>GitWorkerService._runHeartbeatLoopAsync</c>, plan §6) keeps a
 /// long-running job alive against the server's REAL 120-second timeout
 /// contract (<c>HannibalServiceJobs.cs:205-222</c>, pinned by

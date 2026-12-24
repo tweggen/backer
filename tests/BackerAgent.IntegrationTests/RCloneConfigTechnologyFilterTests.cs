@@ -7,7 +7,7 @@ using Xunit;
 namespace BackerAgent.IntegrationTests;
 
 /// <summary>
-/// Gate A AC5 (docs/plan-git-repo-storage.md): a git storage must never reach
+/// Gate A AC5 (plan-git-repo-storage.md): a git storage must never reach
 /// backer-rclone.conf. RCloneStorages writes an empty section for any
 /// technology its provider factory does not know (RCloneStorages.cs:68-74),
 /// so an agent that iterated storages unfiltered would leak a blank

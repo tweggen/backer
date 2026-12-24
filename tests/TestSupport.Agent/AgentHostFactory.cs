@@ -84,7 +84,7 @@ public sealed class AgentHostOptions
 }
 
 /// <summary>
-/// Gate 2 of <c>docs/plan-e2e-test-harness.md</c>: hosts the real
+/// Gate 2 of <c>plan-e2e-test-harness.md</c>: hosts the real
 /// <c>BackerAgent</c> in-process, wired to an <see cref="RCloneStub"/> instead
 /// of an rclone process and to a substitute Hannibal client instead of a
 /// server.
