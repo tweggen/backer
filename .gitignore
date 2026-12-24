@@ -20,3 +20,11 @@ MSBuildEditorConfig.editorconfig
 # Working directory of scripts/dev-stack.sh: logs, the local git mirror cache,
 # and dev-stack.env, which holds a local login.
 /.dev-stack/
+
+# thinktank: what the Cyber installer writes here. Installed state, replaced by version,
+# so the installer owns these and git does not (CYB-219, CYB-371).
+.claude/thinktank-briefing.md
+CLAUDE.local.md
+.claude/settings.json
+.claude/hooks/thinktank-*.sh
+.claude/skills/thinktank-extract/
