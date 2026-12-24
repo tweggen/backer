@@ -16,27 +16,36 @@ For this repository specifically:
   **Refine**, not claimable, until a human gives it acceptance criteria, scope and priority
   (CYB-504). Crew reads those names from the workflow entry at `/projects/BAK/workflow` in the
   notebook, never from this file, so a rename belongs there and `crew_mcp.py --doctor` is what
-  checks the project against it. Thinktank notebook: being created 2026-12-24 — name it here once
-  it exists.
+  checks the project against it. Thinktank notebook `backer`.
 - **A fresh worktree does not build.** `external/OAuth2` is a submodule and `Backer.sln`
   references `external/OAuth2/OAuth2/OAuth2.csproj`, so the worktree command in
   `NASSAU-PROCESS.md` §3.4 leaves it empty and every build stops with
   `error MSB3202: The project file … was not found`. Run
   `git submodule update --init --recursive` in the new worktree before anything else.
-- **The SDK is pinned.** `global.json` asks for a 9.0.3xx SDK; with only the .NET 10 SDK present
-  every `dotnet` command fails with "A compatible .NET SDK was not found" before it reads a single
-  project. (The pinned patch version and the one named under Technology Stack below disagree —
-  whichever is right, the band is 9.0.3xx.)
-- **Test before a PR: one project per `dotnet test`.** The three-project command in `CLAUDE.md`
-  and `docs/TESTING.md` fails with `MSB1008: Only one project can be specified` and always has.
+- **The SDK is pinned.** `global.json` asks for `9.0.302`; with only the .NET 10 SDK present every
+  `dotnet` command fails with "A compatible .NET SDK was not found" before it reads a single
+  project. That exact patch need not be installed: `latestPatch` roll-forward accepts any later
+  9.0.3xx, so the band is the real requirement and the pin is a floor, not the version you will
+  run — check with `dotnet --list-sdks` before concluding the pin is wrong.
+- **Test before a PR: one project per `dotnet test`.** A `dotnet test` naming more than one
+  project fails with `MSB1008: Only one project can be specified`. This file and
+  `docs/TESTING.md` each documented such a command until 2026-12-24; neither had ever worked.
   On Linux `dotnet test Backer.sln` cannot run at all — `BackerControl` targets `net9.0-windows`
   and stops the build with `NETSDK1100` — so run the projects your change touched, one at a time:
   `for p in Hannibal.Tests WorkerRClone.Tests Tools.Tests WorkerGit.Tests; do dotnet test tests/$p/; done`.
-  Three failures on Linux are expected and are not yours: both
+  Seven failures on Linux are expected and are not yours, from exactly two causes. Two
   `GitRemoteUrlTests.Normalize_FilesystemRootHost_*` cases resolve a `D:/…` path against the
-  working directory, and one `WorkerGit.Tests` case needs an executable `.cmd` stub. Green
-  otherwise, measured 2026-12-24: 92/94, 63 + 1 skipped, 9/9, 28 + 1 skipped. `Hannibal.IntegrationTests`
-  and `Backer.E2ETests` need a local PostgreSQL and skip cleanly without one.
+  working directory. The other five write a `git-stub*.cmd` and try to execute it, which Linux
+  will not do: one in `WorkerGit.Tests` (`GitWatchdogTests`), three in
+  `BackerAgent.IntegrationTests` (`GitJobAbortTests`, `GitJobShutdownTests` — each reports "the
+  stub git process … never started"), and `AC8_LongRunningGitJob_SurvivesThe120sServerTimeout_ViaHeartbeat`
+  in `Backer.E2ETests`. Those five are Windows-only by construction, not broken code. Green
+  otherwise; all seven suites measured on Linux 2026-12-24 against a local PostgreSQL:
+  `Hannibal.Tests` 92 of 94, `WorkerRClone.Tests` 63 of 64 (the opt-in OneDrive check skips),
+  `Tools.Tests` 9 of 9, `WorkerGit.Tests` 28 of 30 (one skips), `Hannibal.IntegrationTests` 78 of
+  78, `BackerAgent.IntegrationTests` 19 of 22, `Backer.E2ETests` 6 of 7. `Hannibal.IntegrationTests`
+  and `Backer.E2ETests` skip cleanly with no PostgreSQL — a fully skipped suite also exits 0, so
+  confirm they ran before calling integration coverage green.
 - **No CI.** There is no `.github/`, so nothing checks a PR and `NASSAU-PROCESS.md` §9's CI
   guidance does not apply yet. The migration-snapshot test, the suites and the installer are worth
   exactly the run you did by hand, so the PR description says which suites were run and on which
@@ -115,7 +124,7 @@ dotnet publish YourBacker\YourBacker.csproj  -c Release -r win-x64
 
 ## Technology Stack
 
-- **.NET 9.0** (SDK 9.0.308 - see global.json)
+- **.NET 9.0** (`global.json` pins SDK `9.0.302`; a later 9.0.3xx rolls forward)
 - **Blazor Server** for web frontend (Poe)
 - **Avalonia** for cross-platform desktop (YourBacker)
 - **Entity Framework Core 9.0** with PostgreSQL
@@ -160,15 +169,22 @@ dotnet publish YourBacker\YourBacker.csproj  -c Release -r win-x64
 |---------|------|---------|
 | Api | `Api/` | ASP.NET Core Web API with JWT auth, Swagger docs |
 | Hannibal | `application/Hannibal/` | Core library: services, EF Core models, scheduling |
+| Higgins | `application/Higgins/` | **Empty.** One `.csproj` and no source file; not in `Backer.sln`, targets `net8.0`, and its one `Reference` is an absolute `HintPath` into a Windows `Program Files`. Nothing builds it |
 | BackerAgent | `BackerAgent/` | Background service host (Windows/Linux) |
 | WorkerRClone | `worker/WorkerRClone/` | RClone wrapper, state machine, storage providers |
-| Poe | `frontend/Poe/` | Blazor web frontend |
+| WorkerGit | `worker/WorkerGit/` | Git mirror engine, cache manager, guarded `git` CLI runner |
+| Poe | `frontend/Poe/` | Blazor Server web frontend |
 | YourBacker | `YourBacker/` | Avalonia cross-platform desktop control app |
+| BackerControl | `BackerControl/` | WPF (`net9.0-windows`) twin of YourBacker — same `ConfigWindow`, `TransferWindow`, `TransferManager`, `FileTransferViewModel`, `FileTransferStats`. It is in `Backer.sln`, which is why `dotnet build Backer.sln` cannot run on Linux (`NETSDK1100`) |
 | Tools | `Tools/` | Shared utilities (auth handlers, token services) |
-| Hannibal.Tests | `tests/Hannibal.Tests/` | Unit tests: scheduling, path overlap, OAuth2 client |
+| Hannibal.Tests | `tests/Hannibal.Tests/` | Unit tests: scheduling, path overlap, OAuth2 client, migration-snapshot drift |
 | WorkerRClone.Tests | `tests/WorkerRClone.Tests/` | Unit tests: password obscurer, Graph provider |
+| WorkerGit.Tests | `tests/WorkerGit.Tests/` | Unit tests: remote-url normalising, git guard, cache |
 | Tools.Tests | `tests/Tools.Tests/` | Unit tests: HTTP auth handlers |
 | Hannibal.IntegrationTests | `tests/Hannibal.IntegrationTests/` | API + DB integration (needs PostgreSQL) |
+| BackerAgent.IntegrationTests | `tests/BackerAgent.IntegrationTests/` | Hosts the agent against an in-process rclone stub |
+| Backer.E2ETests | `tests/Backer.E2ETests/` | Full loop (needs PostgreSQL) |
+| TestSupport.* | `tests/TestSupport.{Agent,Api,RClone}/` | Harness libraries the suites above share — not test projects |
 
 ## Key Domain Concepts
 
@@ -225,6 +241,6 @@ Deploy runbook and rationale: `docs/plan-db-migration-strategy.md` and
 
 ## Testing
 
-See `docs/TESTING.md`. Six test projects; `tests/Hannibal.IntegrationTests`
+See `docs/TESTING.md`. Seven test projects; `tests/Hannibal.IntegrationTests`
 and `tests/Backer.E2ETests` need a local PostgreSQL and skip cleanly without
 one. No test touches live backup data or starts rclone.

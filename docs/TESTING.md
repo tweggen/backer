@@ -1,32 +1,53 @@
 # Testing
 
-Six test projects, all `net9.0` + xUnit 2.9.2 + FluentAssertions 6.12.0.
+Seven test projects, all `net9.0` + xUnit 2.9.2 + FluentAssertions 6.12.0.
 NSubstitute 5.3.0 is the mocking library (chosen because the vendored
 `external/OAuth2` fork already uses it). The layered design (stub rclone,
 hosted agent, full loop) is documented in `docs/plan-e2e-test-harness.md`.
 
 | Project | Tests | Needs |
 |---|---|---|
-| `tests/Hannibal.Tests` | 42 | nothing — pure unit |
+| `tests/Hannibal.Tests` | 94 | nothing — pure unit (2 fail on Linux, see below) |
 | `tests/WorkerRClone.Tests` | 63 + 1 opt-in | nothing — pure unit (the opt-in one needs a live OneDrive account) |
 | `tests/Tools.Tests` | 9 | nothing — pure unit |
-| `tests/Hannibal.IntegrationTests` | 29 | a local PostgreSQL (skips cleanly without one) |
-| `tests/BackerAgent.IntegrationTests` | 15 | nothing — hosts the agent against an in-process rclone stub |
-| `tests/Backer.E2ETests` | 4 | a local PostgreSQL (skips cleanly without one) |
+| `tests/WorkerGit.Tests` | 30 | nothing — pure unit (1 fails and 1 skips on Linux, see below) |
+| `tests/Hannibal.IntegrationTests` | 78 | a local PostgreSQL (skips cleanly without one) |
+| `tests/BackerAgent.IntegrationTests` | 22 | nothing — hosts the agent against an in-process rclone stub (3 fail on Linux, see below) |
+| `tests/Backer.E2ETests` | 7 | a local PostgreSQL (skips cleanly without one; 1 fails on Linux, see below) |
 
 ```bash
-# everything
-dotnet test Backer.sln
-
-# one project
+# one project — the only shape `dotnet test` accepts. More than one path and it
+# fails with "MSB1008: Only one project can be specified".
 dotnet test tests/Hannibal.Tests/
 
 # one test
 dotnet test tests/Hannibal.Tests/ --filter "FullyQualifiedName~TestMethodName"
 
-# unit tests only — no database needed
-dotnet test tests/Hannibal.Tests/ tests/WorkerRClone.Tests/ tests/Tools.Tests/
+# the unit suites — no database needed
+for p in Hannibal.Tests WorkerRClone.Tests Tools.Tests WorkerGit.Tests; do
+    dotnet test tests/$p/
+done
 ```
+
+`dotnet test Backer.sln` builds every project in the solution, `BackerControl`
+among them, so it runs on Windows only; on Linux it stops at `NETSDK1100`
+before a single test.
+
+Seven failures are expected on Linux and are not yours, from two causes:
+
+- Two `GitRemoteUrlTests.Normalize_FilesystemRootHost_*` cases
+  (`tests/Hannibal.Tests`) resolve a `D:/…` path against the working directory.
+- Five tests generate a `git-stub*.cmd` and execute it as a child process,
+  which Linux will not do — one in `tests/WorkerGit.Tests`
+  (`GitWatchdogTests`), three in `tests/BackerAgent.IntegrationTests`
+  (`GitJobAbortTests`, `GitJobShutdownTests`), and
+  `AC8_LongRunningGitJob_SurvivesThe120sServerTimeout_ViaHeartbeat` in
+  `tests/Backer.E2ETests`. They are Windows-only by construction. Every one of
+  them burns its full 30 s timeout first, so these three suites take minutes on
+  Linux.
+
+Counts in the table above were measured on Linux on 2026-12-24 with a local
+PostgreSQL reachable.
 
 **No test touches live backup data, starts rclone, or writes to a cloud
 account.** The single exception is the opt-in OneDrive check described at the
@@ -142,11 +163,14 @@ July 2026 outage, when an expired Azure client secret failed silently.
 
 ## What is not covered
 
-- No CI. `.github/workflows/` is empty. Note that `BackerControl` is
+- No CI. There is no `.github/` directory at all. Note that `BackerControl` is
   `net9.0-windows`, so a Linux runner cannot build `Backer.sln` as a whole and
   would need a filtered project list.
-- `Directory.Build.props` is untracked, so a fresh clone builds without the
-  git-metadata assembly attributes it injects.
+- `Directory.Build.props` does not exist, in the repository or out of it. The
+  `AssemblyMetadata` attributes `Tools/VersionInfo.cs` reads are therefore
+  injected by nothing in any build, so `GET /version` reports a null commit, a
+  null branch and `BuildTime` `0001-01-01` on every machine — not only in a
+  fresh clone.
 - The Blazor frontend (`Poe`) and the Avalonia desktop app (`YourBacker`) have
   no tests.
 - `external/OAuth2.Tests` (the submodule's own NUnit suite) is not part of
