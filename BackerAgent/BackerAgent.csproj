@@ -8,6 +8,11 @@
         <UserSecretsId>e39dc0d1-7757-4fe4-9ce7-b93420ab75a8</UserSecretsId>
     </PropertyGroup>
 
+    <PropertyGroup Condition="'$(RuntimeIdentifier)' == 'win-x64'">
+        <!-- For BackerInstaller.iss: brings .NET along, so that a computer needs nothing else. -->
+        <SelfContained>true</SelfContained>
+    </PropertyGroup>
+
     <ItemGroup>
       <ProjectReference Include="..\worker\WorkerRClone\WorkerRClone.csproj" />
       <ProjectReference Include="..\worker\WorkerGit\WorkerGit.csproj" />

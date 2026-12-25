@@ -22,6 +22,11 @@
         <NSHighResolutionCapable>True</NSHighResolutionCapable>
     </PropertyGroup>
 
+    <PropertyGroup Condition="'$(RuntimeIdentifier)' == 'win-x64'">
+        <!-- For BackerInstaller.iss: brings .NET along, so that a computer needs nothing else. -->
+        <SelfContained>true</SelfContained>
+    </PropertyGroup>
+
     <ItemGroup>
         <PackageReference Include="Avalonia" Version="11.2.3" />
         <PackageReference Include="Avalonia.Desktop" Version="11.2.3" />
