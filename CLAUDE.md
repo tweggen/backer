@@ -120,6 +120,8 @@ docker-compose up
 
 # Windows installer (Inno Setup). Fetch the bundled git client first - the
 # compile aborts with "No files found matching ...\contrib\git\*" without it.
+# For win-x64 both projects publish self-contained, with .NET inside. Do not turn
+# that off: installed over such a version, neither program would start.
 powershell -ExecutionPolicy Bypass -File contrib\fetch-mingit.ps1
 dotnet publish BackerAgent\BackerAgent.csproj -c Release -r win-x64
 dotnet publish YourBacker\YourBacker.csproj  -c Release -r win-x64
