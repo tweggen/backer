@@ -248,7 +248,6 @@ public class JobTimeoutContractTests : ApiIntegrationTestBase
     {
         var acquireParams = new AcquireParams
         {
-            Username = "timeout-test-agent",
             Capabilities = capabilities,
             Owner = owner,
             Networks = networks

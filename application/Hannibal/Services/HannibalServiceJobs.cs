@@ -124,7 +124,6 @@ public partial class HannibalService
     {
         await _obtainUser();
         
-        // var user = await _context.Users.FirstAsync(u => u.Username == acquireParams.Username, cancellationToken); 
         _logger.LogInformation("new job requested by for client with capas {capabilities}", acquireParams.Capabilities);
 
         var listPossibleJobs = await _jobsOf(_currentUser!.Id)

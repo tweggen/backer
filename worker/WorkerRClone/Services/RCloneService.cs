@@ -884,7 +884,6 @@ public class RCloneService : BackgroundService
                 job = await hannibalService.AcquireNextJobAsync(
                     new()
                     {
-                        Username = "timo.weggen@gmail.com",
                         Capabilities = "rclone",
                         Owner = _ownerId,
                         Networks = _networkIdentifier?.GetCurrentNetwork() ?? "Unknown"

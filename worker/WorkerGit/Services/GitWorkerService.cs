@@ -281,14 +281,6 @@ public sealed class GitWorkerService : BackgroundService
                 job = await hannibalService.AcquireNextJobAsync(
                     new()
                     {
-                        // AcquireParams.Username is not read by the server -
-                        // HannibalServiceJobs.AcquireNextJobAsync resolves the
-                        // caller from the authenticated request instead
-                        // (HannibalServiceJobs.cs:125, the field is only
-                        // logged in a commented-out line). RCloneService's
-                        // hardcoded email here (RCloneService.cs:884) is a
-                        // known defect, not a contract - leave it empty.
-                        Username = "",
                         Capabilities = "git",
                         Owner = _ownerId,
                         Networks = _networkIdentifier?.GetCurrentNetwork() ?? "Unknown"

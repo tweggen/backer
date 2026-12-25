@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text;
 using FluentAssertions;
 using Hannibal.Data;
 using Hannibal.Models;
@@ -186,11 +187,33 @@ public class JobAcquisitionCapabilityTests : ApiIntegrationTestBase
         await Fixture.ResetAsync();
     }
 
+    /// <summary>
+    /// Agents installed before BAK-86 send a username, newer ones do not. The
+    /// body is spelled out here because it is what those agents put on the wire.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData("""{"username":"somebody","capabilities":"rclone","owner":"old","networks":""}""")]
+    [InlineData("""{"capabilities":"rclone","owner":"new","networks":""}""")]
+    public async Task An_agent_gets_its_job_with_and_without_a_username(string body)
+    {
+        await ArrangeAsync();
+        var email = UniqueEmail("acquire-username");
+        using var client = await CreateAuthenticatedClientAsync(email, Password);
+        var seed = await _seedRcloneAndGitJobsAsync(await _userIdAsync(email), gitJobSeededFirst: false);
+
+        var response = await client.PostAsync(
+            AcquireRoute, new StringContent(body, Encoding.UTF8, "application/json"));
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await response.Content.ReadFromJsonAsync<Job>())!.Id.Should().Be(seed.RcloneJobId);
+
+        await Fixture.ResetAsync();
+    }
+
     private static async Task<HttpResponseMessage> _acquireAsync(HttpClient client, string? capabilities)
     {
         var acquireParams = new AcquireParams
         {
-            Username = "capability-test-agent",
             Capabilities = capabilities,
             Owner = $"agent-{Guid.NewGuid():N}",
             Networks = ""
