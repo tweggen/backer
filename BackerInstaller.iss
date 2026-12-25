@@ -295,7 +295,7 @@ begin
   end;
 
   { Earlier versions logged the password. }
-  if not DelTree(DataFolder + '\Logs\*', False, True, False) then
+  if not DelTree(DataFolder + '\Logs\*', False, True, False) and not WizardSilent then
     SuppressibleMsgBox('Could not delete all old logs in ' + DataFolder + '\Logs.' #13#10
       + 'They can contain the password of your Backer account. Please delete them yourself.',
       mbInformation, MB_OK, IDOK);
@@ -324,9 +324,12 @@ begin
            'create BackerAgent binPath= "' + ExpandConstant('{app}\service\BackerAgent.exe') + '" start= auto',
            '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
 
-    { Unlike sc.exe, net.exe waits and tells whether the service runs. }
+    { Unlike sc.exe, net.exe waits until the service has started. 1056 is the
+      answer of sc.exe when it runs already. }
     AgentWasStopped := False;
-    if RunTool('net.exe', 'start BackerAgent') <> 0 then
+    if (RunTool('net.exe', 'start BackerAgent') <> 0)
+      and (RunTool('sc.exe', 'start BackerAgent') <> 1056)
+      and not WizardSilent then
       SuppressibleMsgBox('The BackerAgent service did not start, so no backups will run.' #13#10
         + 'The Windows event log (Application) should contain the reason.',
         mbError, MB_OK, IDOK);
