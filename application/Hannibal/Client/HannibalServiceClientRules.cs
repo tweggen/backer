@@ -67,12 +67,4 @@ public partial class HannibalServiceClient
         var response = await _httpClient.PostAsync($"/api/hannibal/v1/rules/{id}/run", null, cancellationToken);
         await _ensureSuccessWithServerMessageAsync(response, cancellationToken);
     }
-
-
-    public async Task FlushRulesAsync(CancellationToken cancellationToken)
-    {
-        var response = await _httpClient.PostAsync($"/api/hannibal/v1/rules/flush", null, cancellationToken);
-        response.EnsureSuccessStatusCode();
-    }
-
 }

@@ -606,10 +606,6 @@ public class RuleScheduler : BackgroundService, ISchedulerEventPublisher
                 await HandleJobCompletedAsync(jobEvent, cancellationToken);
                 break;
 
-            case JobsDeletedEvent jobsDeletedEvent:
-                await HandleJobsDeletedAsync(jobsDeletedEvent, cancellationToken);
-                break;
-
             case RuleChangedEvent ruleEvent:
                 await HandleRuleChangedAsync(ruleEvent, cancellationToken);
                 break;
@@ -621,50 +617,6 @@ public class RuleScheduler : BackgroundService, ISchedulerEventPublisher
             default:
                 _logger.LogWarning("Unknown event type: {Type}", evt.GetType().Name);
                 break;
-        }
-    }
-
-    /// <summary>
-    /// Handle jobs deleted event (e.g., "Clear Jobs" button in UI)
-    /// </summary>
-    private async Task HandleJobsDeletedAsync(JobsDeletedEvent evt, CancellationToken cancellationToken)
-    {
-        _logger.LogInformation("Jobs deleted for {Count} rules", evt.AffectedRuleIds.Count);
-
-        using var scope = _serviceScopeFactory.CreateScope();
-        var context = scope.ServiceProvider.GetRequiredService<HannibalContext>();
-
-        // Reschedule all affected rules immediately
-        foreach (var ruleId in evt.AffectedRuleIds)
-        {
-            var rule = await context.Rules.FindAsync(new object[] { ruleId }, cancellationToken);
-            if (rule == null)
-            {
-                _logger.LogWarning("Rule {RuleId} not found after job deletion", ruleId);
-                continue;
-            }
-
-            // Jobs were deleted, so rule state is now "no recent job" - schedule immediately
-            _logger.LogInformation("Rescheduling rule {RuleId} ({RuleName}) after job deletion",
-                ruleId, rule.Name);
-
-            lock (_queueLock)
-            {
-                _rulesWithActiveJobs.Remove(ruleId);
-                _blockedForStarvation.Remove(ruleId);
-            }
-
-            ScheduleRule(ruleId, _timeProvider.GetUtcNow().UtcDateTime, ScheduleReason.ManualTrigger);
-        }
-
-        // Also reschedule any dependent rules that may have been waiting
-        RescheduleDependentRules(evt.AffectedRuleIds);
-
-        // Wake up scheduler to process immediately
-        if (evt.AffectedRuleIds.Count > 0)
-        {
-            try { _wakeupSignal.Release(); }
-            catch (SemaphoreFullException) { }
         }
     }
 
@@ -735,7 +687,7 @@ public class RuleScheduler : BackgroundService, ISchedulerEventPublisher
     }
 
     /// <summary>
-    /// Reschedule rules that depend on the given rules (which just completed or had jobs deleted).
+    /// Reschedule rules that depend on the given rules (which just completed).
     /// Uses ScheduleReason.DependencySatisfied.
     /// </summary>
     private void RescheduleDependentRules(List<int> completedRuleIds)

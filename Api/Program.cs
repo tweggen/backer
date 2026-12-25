@@ -493,25 +493,6 @@ app.MapPost("/api/hannibal/v1/rules/{id}/run", async (
 .RequireAuthorization()
 .WithName("RunRule")
 .WithOpenApi();
-
-
-app.MapPost("/api/hannibal/v1/rules/flush", async (
-    IHannibalService hannibalService,
-    CancellationToken cancellationToken) =>
-{
-    try
-    {
-        await hannibalService.FlushRulesAsync(cancellationToken);
-        return Results.Ok();
-    }
-    catch (KeyNotFoundException)
-    {
-        return Results.InternalServerError();
-    }
-})
-.RequireAuthorization()
-.WithName("FlushRules")
-.WithOpenApi();
     
     
 
@@ -573,7 +554,7 @@ app.MapDelete("/api/hannibal/v1/jobs", async (
     IHannibalService hannibalService,
     CancellationToken cancellationToken) =>
 {
-    await hannibalService.DeleteJobsAsync(cancellationToken);
+    await hannibalService.DeleteFinishedJobsAsync(cancellationToken);
 })
 .RequireAuthorization();
 
