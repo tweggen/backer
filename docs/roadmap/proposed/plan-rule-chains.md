@@ -37,11 +37,11 @@ Two new, nullable columns on `Rule`. They are not on `RuleState`, because "Run n
   maximum age has passed, or when this time is later than the creation of its last job and the waiting
   time (D2) is over. After a failure `MinRetryTime` still applies.
 - **`IncompleteSince`:** set when a job of the rule fails, goes silent or is aborted; cleared by the next
-  success. As long as it is set, a Sync that reads what this rule writes is held back (D3).
+  job that ends with success or with errors. As long as it is set, a Sync that reads what this rule writes is held back (D3).
 - **The agent says whether a job changed anything** (`JobStatus.Changed`, optional): rclone from the
   statistics of that job, git by comparing the refs before and after. An agent that does not say counts
   as "no", which is today's behaviour; one that cannot read its statistics says "yes".
-- **The first success after an incomplete run counts as a change.** The interrupted run may have copied
+- **The job that clears `IncompleteSince` counts as a change.** The interrupted run may have copied
   everything, and the repetition would then find nothing new.
 - **Only the direct dependants are marked,** in the same transaction as the end of the job. Chains follow
   by themselves: rule 2 changes D and thereby marks rule 3.
@@ -55,9 +55,9 @@ Two new, nullable columns on `Rule`. They are not on `RuleState`, because "Run n
 |---|---|---|
 | D1 | What starts the next rule? | Only a successful job that changed something. A job with errors counts too if it changed something, because part of the data is new |
 | D2 | How long to wait after a change? | 5 minutes for all rules. Several changes in a row then cause one run. Poe has no field for `MaxTimeAfterSourceModification`, and nobody has asked for one |
-| D3 | Sync after a failed upstream job? | Hold it back until the upstream rule has succeeded again, also longer than D5, and show that in Poe. "Run now" on the Sync overrides it. Copy may run. A job with errors does not hold it back, or one unreadable file would do so forever |
+| D3 | Sync after a failed upstream job? | Hold it back until the upstream rule has succeeded again, also longer than D5, and show that in Poe. "Run now" on the Sync overrides this and an upstream job that is waiting, but not one that is running. Copy may run. A job with errors does not hold it back, or one unreadable file would do so forever |
 | D4 | "Daily Trigger Time"? | Remove it from Poe. Offering a setting without effect is misleading; a real time window would be its own ticket. The two unused columns go in a later release, so that going back stays possible |
-| D5 | How long may a waiting job block others? | One day. Its dependants then run with what is there, except for a Sync held back by D3. A job that is running blocks as long as it runs |
+| D5 | How long may a waiting job block others? | One day from its creation; retries do not start the day again. Its dependants then run with what is there, except for a Sync held back by D3. A job that is running blocks as long as it runs |
 
 ## Steps
 
@@ -70,7 +70,8 @@ Each step is one ticket and one PR.
 - [ ] 1.3 Of several due rules the writer starts first. Cycles do not block.
 - [ ] 1.4 Which rules are active is read from the database. That includes a failed job that waits for its
       next attempt, and a job that its agent took up again after silence (BAK-99).
-- [ ] 1.5 A waiting job blocks its dependants for the time in D5 at most. The protection that never
+- [ ] 1.5 A waiting job blocks its dependants for the time in D5 at most, also if it fails and is
+      repeated again and again. The protection that never
       worked is removed, with the test that pins it.
 
 ### Step 2: the agent says whether something changed (server and agent)
@@ -84,14 +85,15 @@ Each step is one ticket and one PR.
 ### Step 3: the chain (server, one migration)
 - [ ] 3.1 The example under "Goal" works from end to end, with a new file reaching the third
       destination in one pass and in the right order.
-- [ ] 3.2 A run without changes starts nothing. Rules in a cycle run no more often than today, nested
+- [ ] 3.2 A run without changes starts nothing, except after an incomplete run. Rules in a cycle run no more often than today, nested
       folders included.
 - [ ] 3.3 A change is not forgotten when the server restarts, when the next job fails, when it arrives
       while the dependent rule waits or runs, or when the upstream job is interrupted after copying and
       its repetition copies nothing.
 - [ ] 3.4 D3 holds: a Sync does not delete after a failed upstream job, "Run now" on the upstream rule
       included. It is released by the upstream rule's success, by deleting that rule, by moving one of the
-      two to another folder, and by "Run now" on the Sync.
+      two to another folder, by "Run now" on the Sync, and by an upstream job that ends with errors. Tested
+      with an ordinary failure, whose job goes back to waiting.
 - [ ] 3.5 Poe shows why a rule is due or held back. Settings without effect are gone (D4).
 
 ## Not included
