@@ -687,7 +687,7 @@ public class RuleScheduler : BackgroundService, ISchedulerEventPublisher
     }
 
     /// <summary>
-    /// Reschedule rules that depend on the given rules (which just completed or had jobs deleted).
+    /// Reschedule rules that depend on the given rules (which just completed).
     /// Uses ScheduleReason.DependencySatisfied.
     /// </summary>
     private void RescheduleDependentRules(List<int> completedRuleIds)

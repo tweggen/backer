@@ -259,5 +259,5 @@ The code is complete with event publishing integrated. Just follow the phases!
 - Phase 1 deployment is **zero risk** (DRY-RUN mode)
 - You can run Phase 1 indefinitely for validation
 - Event publishing is already integrated (no extra code needed)
-- Scheduler reacts immediately to rule changes and job deletions
+- Scheduler reacts immediately to rule changes
 - Performance improvements are substantial (99%+ reduction)
