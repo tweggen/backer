@@ -471,6 +471,30 @@ app.MapDelete("/api/hannibal/v1/rules/{id}", async (
     .WithName("DeleteRule")
     .WithOpenApi();
 
+app.MapPost("/api/hannibal/v1/rules/{id}/run", async (
+    IHannibalService hannibalService,
+    int id,
+    CancellationToken cancellationToken) =>
+{
+    try
+    {
+        await hannibalService.RunRuleAsync(id, cancellationToken);
+        return Results.Ok();
+    }
+    catch (KeyNotFoundException)
+    {
+        return Results.NotFound();
+    }
+    catch (InvalidOperationException e)
+    {
+        return Results.Conflict(new { error = e.Message });
+    }
+})
+.RequireAuthorization()
+.WithName("RunRule")
+.WithOpenApi();
+
+
 app.MapPost("/api/hannibal/v1/rules/flush", async (
     IHannibalService hannibalService,
     CancellationToken cancellationToken) =>
