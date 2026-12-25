@@ -223,6 +223,20 @@ public class RCloneService : BackgroundService
         bool wasStart = false;
         while (!cancellationToken.IsCancellationRequested)
         {
+            /*
+             * Before asking for work: after a pause, such as a sleeping computer, the
+             * server may have given up on a job that still runs here. The report
+             * claims it back, otherwise we would be handed its repetition.
+             */
+            try
+            {
+                await _checkFinishedJobs(cancellationToken);
+            }
+            catch (Exception e)
+            {
+                _logger.LogError($"Exception while checking for finished jobs in Execute Async: {e}");
+            }
+
             switch (_state.State)
             {
                 case RCloneServiceState.ServiceState.Starting:
@@ -273,15 +287,6 @@ public class RCloneService : BackgroundService
 
                     break;
             }
-            try
-            {
-                await _checkFinishedJobs(cancellationToken);
-            }
-            catch (Exception e)
-            {
-                _logger.LogError($"Exception while checking for finished jobs in Execute Async: {e}");
-            }
-
             await Task.Delay(5_000, cancellationToken);
         }
         _logger.LogInformation("RCloneService: Exiting ExecuteAsync.");
@@ -450,6 +455,14 @@ public class RCloneService : BackgroundService
                         var reportRes = await hannibalService.ReportJobAsync(new()
                                 { JobId = jobId, State = Job.JobState.Executing, Owner = _ownerId },
                             cancellationToken);
+                        if (reportRes.Status == -1)
+                        {
+                            _logger.LogWarning(
+                                "Job {jobId} is no longer ours, stopping it. Its repetition may already run.",
+                                jobId);
+                            await rcloneClient.StopJobAsync(rcloneJobId, cancellationToken);
+                            listDoneJobs.Add(rcloneJobId);
+                        }
                     }
                 }
             }

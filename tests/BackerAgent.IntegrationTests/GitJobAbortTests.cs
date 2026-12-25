@@ -142,6 +142,46 @@ public class GitJobAbortTests
         refsAfter.Should().BeEquivalentTo(refsBefore);
     }
 
+    /// <summary>
+    /// The server answers -1 when it has given the job to another agent. Unlike the
+    /// tests above this one runs on Linux too. It waits for the first heartbeat, 25 s.
+    /// </summary>
+    [Fact]
+    public async Task AJobThatTheServerGaveAway_IsStopped()
+    {
+        var repoDir = Directory.CreateTempSubdirectory("backer-git-lost-").FullName;
+        var (sourceBare, destinationBare) = _seedRepos(repoDir);
+        var stubPath = OperatingSystem.IsWindows()
+            ? _writeHoldingGitStub(repoDir, "lost")
+            : _writeHoldingUnixGitStub(repoDir);
+
+        using var factory = await AgentHostFactory.CreateAsync(new AgentHostOptions
+        {
+            ConfigureGitWorkerOptions = options => options.GitPath = stubPath
+        });
+        _configureAcquire(factory, GitJobFixture.Build(303, sourceBare, destinationBare, Rule.RuleOperation.Copy));
+        factory.Hannibal.ReportJobAsync(Arg.Any<JobStatus>(), Arg.Any<CancellationToken>())
+            .Returns(new Result { Status = -1 });
+
+        await factory.StartAgentAsync();
+        await _waitUntilAsync(
+            () => _reportedStates(factory, 303).Contains(Job.JobState.Executing), "job 303 never reported",
+            TimeSpan.FromSeconds(60));
+        await Task.Delay(TimeSpan.FromSeconds(3));
+
+        (await factory.GitService.TryAbortJobAsync(303)).Should().BeFalse("the job must have ended by itself");
+    }
+
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    private static string _writeHoldingUnixGitStub(string dir)
+    {
+        var path = Path.Combine(dir, "git-stub.sh");
+        File.WriteAllText(
+            path, "#!/bin/sh\n[ \"$1\" = --version ] && echo git version 2.49.0 && exit 0\nexec sleep 120\n");
+        File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        return path;
+    }
+
     private static (string SourceBare, string DestinationBare) _seedRepos(string repoDir)
     {
         var sourceBare = Path.Combine(repoDir, "source.git");
