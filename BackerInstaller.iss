@@ -25,6 +25,14 @@ Source: "YourBacker\bin\Release\net9.0\win-x64\publish\*"; \
     DestDir: "{app}\control"; \
     Flags: ignoreversion recursesubdirs
 
+; Named once more so that the compile fails with "no files found matching" when a
+; program was published without .NET. Such a program does not start on a computer
+; without .NET 9, nor over an earlier version that brought its own.
+Source: "BackerAgent\bin\Release\net9.0\win-x64\publish\hostfxr.dll"; \
+    DestDir: "{app}\service"; Flags: ignoreversion
+Source: "YourBacker\bin\Release\net9.0\win-x64\publish\hostfxr.dll"; \
+    DestDir: "{app}\control"; Flags: ignoreversion
+
 ; Rclone tool
 Source: "contrib\rclone.exe"; DestDir: "{app}\contrib"; Flags: ignoreversion
 
@@ -315,6 +323,12 @@ begin
     Exec(ExpandConstant('sc.exe'),
            'create BackerAgent binPath= "' + ExpandConstant('{app}\service\BackerAgent.exe') + '" start= auto',
            '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
-    Exec(ExpandConstant('sc.exe'), 'start BackerAgent', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+
+    { Unlike sc.exe, net.exe waits and tells whether the service runs. }
+    AgentWasStopped := False;
+    if RunTool('net.exe', 'start BackerAgent') <> 0 then
+      SuppressibleMsgBox('The BackerAgent service did not start, so no backups will run.' #13#10
+        + 'The Windows event log (Application) should contain the reason.',
+        mbError, MB_OK, IDOK);
   end;
 end;
