@@ -65,7 +65,7 @@ Filename: "sc.exe"; Parameters: "delete BackerAgent"; StatusMsg: "Removing Windo
 ; The git engine's bare mirror cache (GitWorkerOptions.CacheRoot, defaulted in
 ; WorkerGit/DependencyInjection.cs to EnvironmentDetector.GetConfigDir). It is
 ; disposable by design and can reach gigabytes, so it goes with the uninstall.
-Type: filesandordirs; Name: "{commonappdata}\Backer\Config\git-cache"
+Type: filesandordirs; Name: "{commonappdata}\Backer\Config\git-cache*"
 
 [Code]
 var
@@ -225,7 +225,7 @@ begin
     FindClose(Found);
   end;
   if not Result then
-    FailedItem := Path;
+    FailedItem := Path + ' (it is a link)';
 end;
 
 { The configuration holds the user's password and the access to their clouds,
@@ -247,16 +247,21 @@ begin
     and ForceDirectories(Folder)
     and TakeOwnership(Folder)
     and Icacls(Folder, '/inheritance:r /grant:r *S-1-5-18:(OI)(CI)F *S-1-5-32-544:(OI)(CI)F')
+    and IsNoLink(Folder)
     and TakeOwnershipInside(Folder)
-    and IsNoLink(Folder) and IsNoLink(Config) and IsNoLink(Logs)
+    and IsNoLink(Config) and IsNoLink(Logs)
     and TakeOwnershipInside(Config)
     and TakeOwnershipInside(Logs);
   if not Result then
     exit;
 
-  { The service runs scripts from in there, and fetches it again when needed. }
+  { The service runs scripts from in there, and fetches it again when needed. If
+    something in it cannot be deleted, it is enough that the service does not
+    find it. }
   if DirExists(Config + '\git-cache') then
-    Result := DelTree(Config + '\git-cache', True, True, True);
+    Result := DelTree(Config + '\git-cache', True, True, True)
+      or RenameFile(Config + '\git-cache',
+           Config + '\git-cache-' + GetDateTimeString('yyyymmddhhnnss', #0, #0));
   if not Result then
     FailedItem := Config + '\git-cache';
 end;
@@ -270,8 +275,9 @@ begin
   DataFolder := ExpandConstant('{commonappdata}\Backer');
 
   { Unlike sc.exe it waits until the service has stopped. It fails when there is
-    none yet, which is fine. }
-  AgentWasStopped := RunTool('net.exe', 'stop BackerAgent') = 0;
+    none yet, which is fine, or when this runs again after "Back". }
+  if RunTool('net.exe', 'stop BackerAgent') = 0 then
+    AgentWasStopped := True;
 
   if not RestrictDataFolder(DataFolder) then
   begin
