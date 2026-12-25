@@ -4,7 +4,6 @@ This is a backup tool for the a little more advanced use cases.
 - different cloud providers
 - local NASses
 - independent users
-- no central servers.
 
 Frontends and services both come in dotnet c#: Blazor Server (`frontend/Poe`) on
 the web, Avalonia (`YourBacker`) on the desktop, ASP.NET Core for the API and the
