@@ -119,9 +119,6 @@ public interface IHannibalService
         int ruleId,
         CancellationToken cancellationToken);
 
-    public Task FlushRulesAsync(
-        CancellationToken cancellationToken);
-
     #endregion
     
     #region Jobs
@@ -135,7 +132,10 @@ public interface IHannibalService
 
     public Task<Job> AcquireNextJobAsync(AcquireParams acquireParams, CancellationToken cancellationToken);
 
-    public Task DeleteJobsAsync(CancellationToken cancellationToken);
+    /**
+     * Removes the user's finished jobs, except for the latest one of each rule.
+     */
+    public Task DeleteFinishedJobsAsync(CancellationToken cancellationToken);
 
     public Task UpdateJobsOperationAsync(Rule.RuleOperation operation, CancellationToken cancellationToken);
 

@@ -39,33 +39,21 @@ public partial class HannibalService
 
 
 
-    public async Task DeleteJobsAsync(CancellationToken cancellationToken)
+    public async Task DeleteFinishedJobsAsync(CancellationToken cancellationToken)
     {
-        _logger.LogInformation("Delete jobs requested.");
+        _logger.LogInformation("Delete finished jobs requested.");
         await _obtainUser();
 
-        var jobsToDelete = await _jobsOf(_currentUser!.Id)
-            .Include(j => j.FromRule)
-            .ToListAsync(cancellationToken);
-
-        // Collect affected rule IDs before deletion
-        var affectedRuleIds = jobsToDelete
-            .Where(j => j.FromRule != null)
-            .Select(j => j.FromRule!.Id)
-            .Distinct()
-            .ToList();
-
-        _context.Jobs.RemoveRange(jobsToDelete);
-        await _context.SaveChangesAsync(cancellationToken);
-
-        // Notify scheduler about deleted jobs so it can reschedule affected rules
-        if (affectedRuleIds.Count > 0)
-        {
-            await _schedulerEventPublisher.PublishEventAsync(new JobsDeletedEvent
-            {
-                AffectedRuleIds = affectedRuleIds
-            });
-        }
+        /*
+         * The latest job of a rule stays: the scheduler derives the rule's next run
+         * from it, and would start a rule without it at once.
+         */
+        await _jobsOf(_currentUser!.Id)
+            .Where(j => j.State != Job.JobState.Preparing
+                        && j.State != Job.JobState.Ready
+                        && j.State != Job.JobState.Executing
+                        && !_context.RuleStates.Any(rs => rs.RecentJob.Id == j.Id))
+            .ExecuteDeleteAsync(cancellationToken);
     }
 
 

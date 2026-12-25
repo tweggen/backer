@@ -65,8 +65,6 @@ public interface IHannibalServiceClient
     public Task DeleteRuleAsync(
         int id,
         CancellationToken cancellationToken);
-    public Task FlushRulesAsync(
-        CancellationToken cancellationToken);
 
     #endregion
     
@@ -75,7 +73,7 @@ public interface IHannibalServiceClient
     public Task<IEnumerable<Job>> GetJobsAsync(ResultPage resultPage, JobFilter filter, CancellationToken cancellationToken);
     public Task<Job?> AcquireNextJobAsync(AcquireParams acquireParams, CancellationToken cancellationToken);
     public Task<Result> ReportJobAsync(JobStatus jobStatus, CancellationToken cancellationToken);
-    public Task DeleteJobsAsync(CancellationToken cancellationToken);
+    public Task DeleteFinishedJobsAsync(CancellationToken cancellationToken);
     public Task UpdateJobsOperationAsync(Rule.RuleOperation operation, CancellationToken cancellationToken);
     #endregion
     

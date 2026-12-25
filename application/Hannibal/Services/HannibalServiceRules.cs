@@ -230,24 +230,6 @@ public partial class HannibalService
     }
 
 
-    public async Task FlushRulesAsync(
-        CancellationToken cancellationToken)
-    {
-        await _obtainUser();
-    
-        var list = await _ruleStatesOf(_currentUser!.Id).ToListAsync(cancellationToken);
-    
-        foreach (var rs in list)
-        {
-            rs.ExpiredAfter = DateTime.MinValue;
-        }
-    
-        await _context.SaveChangesAsync(cancellationToken);
-    
-        await _hannibalHub.NotifyUserAsync(_currentUser.Id, "RulesFlushed");
-    }
-
-
     public class RuleStateDto
     {
         public int RuleId { get; set; }

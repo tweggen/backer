@@ -172,8 +172,6 @@ public class UserIsolationTests : ApiIntegrationTestBase
         ["GET " + V1 + "/rule-states"] = async w =>
             (await w.IdsAsync(V1 + "/rule-states", "ruleId")).Should().Equal(w.Bravo.RuleId),
 
-        ["POST " + V1 + "/rules/flush"] = w => w.SucceedsAsync(HttpMethod.Post, V1 + "/rules/flush"),
-
         ["GET " + V1 + "/jobs"] = async w =>
             (await w.IdsAsync(V1 + "/jobs")).Should().BeEquivalentTo(w.Bravo.JobIds),
 
@@ -186,8 +184,9 @@ public class UserIsolationTests : ApiIntegrationTestBase
 
         ["DELETE " + V1 + "/jobs"] = async w =>
         {
+            // Neither job is finished. What is removed is covered in ClearJobsTests.
             await w.SucceedsAsync(HttpMethod.Delete, V1 + "/jobs");
-            (await w.IdsAsync(V1 + "/jobs")).Should().BeEmpty();
+            (await w.IdsAsync(V1 + "/jobs")).Should().BeEquivalentTo(w.Bravo.JobIds);
         },
 
         ["PUT " + V1 + "/jobs/operation"] = w => w.SucceedsAsync(

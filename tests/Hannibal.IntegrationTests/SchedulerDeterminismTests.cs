@@ -543,7 +543,7 @@ public class SchedulerDeterminismTests : ApiIntegrationTestBase
         public Task StartAsync() => Scheduler.StartAsync(_cts.Token);
 
         /// <summary>Wakes the background loop's semaphore without waiting on a real timer - a no-op event.</summary>
-        public Task WakeAsync() => Scheduler.PublishEventAsync(new JobsDeletedEvent());
+        public Task WakeAsync() => Scheduler.PublishEventAsync(new EndpointUpdatedEvent());
 
         public async ValueTask DisposeAsync()
         {
