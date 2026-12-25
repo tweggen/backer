@@ -13,6 +13,7 @@ using System.Threading.Tasks;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Hannibal.Models;
 using Tools;
 
 
@@ -251,6 +252,13 @@ public class IdentityApiService : IIdentityApiService
         InfoRequest request, CancellationToken cancellationToken) =>
         SendRequestAsync<Results<Ok<InfoResponse>, ValidationProblem, NotFound>>(HttpMethod.Post,
             $"{ApiPrefix}set-info", request, cancellationToken);
+
+    public async Task<bool> IsRegistrationEnabledAsync(CancellationToken cancellationToken)
+    {
+        var status = await _httpClient.GetFromJsonAsync<RegistrationStatus>(
+            $"{ApiBPrefix}registration", cancellationToken);
+        return status!.Enabled;
+    }
 
     public async Task<bool> DeleteUserAsync(string userId, CancellationToken cancellationToken)
     {

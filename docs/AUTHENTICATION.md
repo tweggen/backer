@@ -146,12 +146,16 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
 ```json
 {
   "Jwt": {
-    "Key": "pzPm/u01w76NOGz0Vf2UDLqa/d8OyCNOg2Ml9jWl00A=",
     "Issuer": "your-app-name",
     "Audience": "your-app-client"
   }
 }
 ```
+
+**The signing key is not in the repository.** Set `Jwt:Key` from outside: the environment variable
+`Jwt__Key` on a server, `dotnet user-secrets set Jwt:Key <key> --project Api/` for local development.
+`scripts/dev-stack.sh` generates one. Create it with `openssl rand -base64 48`. The Api refuses to start
+without a key, with one shorter than 32 bytes, and with the one that used to be committed here.
 
 **Important:** The same `Key`, `Issuer`, and `Audience` values must be used for both token creation and validation.
 
@@ -488,7 +492,7 @@ public interface IStaticTokenProvider : ITokenProvider
 - Issuer/Audience mismatch between token creation and validation
 - Different JWT signing keys
 
-**Solution:** Verify `Jwt:Key`, `Jwt:Issuer`, and `Jwt:Audience` match in all appsettings.
+**Solution:** Verify `Jwt:Issuer` and `Jwt:Audience`, and that `Jwt:Key` was not replaced after the token was issued; logging in again then helps.
 
 #### 2. "Token validation failed"
 

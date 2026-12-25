@@ -32,6 +32,7 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 RUN_DIR="$REPO_ROOT/.dev-stack"
 LOG_DIR="$RUN_DIR/logs"
 ENV_FILE="$RUN_DIR/dev-stack.env"
+JWT_KEY_FILE="$RUN_DIR/jwt-key"
 
 API_PORT=5288
 UI_PORT=5162
@@ -205,6 +206,18 @@ TEMPLATE
     ok "wrote a template to ${ENV_FILE#$REPO_ROOT/}"
 }
 
+# The API refuses to start without a signing key and the repository contains
+# none. Kept between runs so that a restart does not log you out. A Jwt:Key in
+# the user secrets of Api wins over this one.
+load_jwt_key() {
+    JWT_KEY="${Jwt__Key:-}"
+    [ -n "$JWT_KEY" ] && return
+    if [ ! -s "$JWT_KEY_FILE" ]; then
+        (umask 077; head -c 48 /dev/urandom | base64 | tr -d '\n' > "$JWT_KEY_FILE")
+    fi
+    JWT_KEY="$(cat "$JWT_KEY_FILE")"
+}
+
 load_credentials() {
     if [ -f "$ENV_FILE" ]; then
         # shellcheck disable=SC1090
@@ -320,9 +333,12 @@ cmd_up() {
 
     trap 'stop_all' INT TERM
 
+    load_jwt_key
+
     launch "api" "$REPO_ROOT/Api" "bin/Debug/net9.0/Api.dll" "$API_PORT" \
         "ASPNETCORE_ENVIRONMENT=Development" \
         "ASPNETCORE_URLS=$API_URL" \
+        "Jwt__Key=$JWT_KEY" \
         ${BACKER_DEV_DB_CONNECTION:+"HANNIBAL_DB_CONNECTION=$BACKER_DEV_DB_CONNECTION"}
 
     # StartupMigrator runs inside the API's startup path, so a healthy /health

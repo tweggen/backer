@@ -7,6 +7,7 @@
 @inject IHttpContextAccessor HttpContextAccessor
 @inject NavigationManager Navigation
 @inject Tools.AppBasePath BasePath
+@inject Poe.RegistrationState RegistrationState
 
 <PageTitle>Sign Up - Backer</PageTitle>
 
@@ -29,18 +30,25 @@
             <div class="alert alert-success">@SuccessMessage</div>
         }
 
-        <EditForm Model="@signupModel" OnValidSubmit="@HandleSignup" FormName="SignupForm" class="signup-form">
-            <div class="mb-3">
-                <label for="email" class="form-label">Email address</label>
-                <InputText id="email" @bind-Value="signupModel.Username" class="form-control" placeholder="you@example.com" />
-            </div>
-            <div class="mb-3">
-                <label for="password" class="form-label">Password</label>
-                <InputText id="password" @bind-Value="signupModel.Password" class="form-control" type="password" placeholder="••••••••" />
-                <small class="form-text text-muted">At least 6 characters with uppercase, lowercase, and a number.</small>
-            </div>
-            <button type="submit" class="btn btn-success w-100">Create Account</button>
-        </EditForm>
+        @if (_registrationEnabled)
+        {
+            <EditForm Model="@signupModel" OnValidSubmit="@HandleSignup" FormName="SignupForm" class="signup-form">
+                <div class="mb-3">
+                    <label for="email" class="form-label">Email address</label>
+                    <InputText id="email" @bind-Value="signupModel.Username" class="form-control" placeholder="you@example.com" />
+                </div>
+                <div class="mb-3">
+                    <label for="password" class="form-label">Password</label>
+                    <InputText id="password" @bind-Value="signupModel.Password" class="form-control" type="password" placeholder="••••••••" />
+                    <small class="form-text text-muted">At least 6 characters with uppercase, lowercase, and a number.</small>
+                </div>
+                <button type="submit" class="btn btn-success w-100">Create Account</button>
+            </EditForm>
+        }
+        else
+        {
+            <div class="alert alert-info">Signing up is currently closed.</div>
+        }
 
         <div class="signup-footer">
             Already have an account? <a href="@($"{BasePath.Value}/login")">Sign in</a>
@@ -54,6 +62,13 @@
     
     [SupplyParameterFromForm(FormName = "SignupForm")]
     private SignupModel signupModel { get; set; } = new();
+
+    private bool _registrationEnabled = false;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _registrationEnabled = await RegistrationState.IsEnabledAsync();
+    }
 
     private async Task HandleSignup()
     {

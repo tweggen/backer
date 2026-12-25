@@ -40,10 +40,10 @@ For this repository specifically:
   `BackerAgent.IntegrationTests` (`GitJobAbortTests`, `GitJobShutdownTests` — each reports "the
   stub git process … never started"), and `AC8_LongRunningGitJob_SurvivesThe120sServerTimeout_ViaHeartbeat`
   in `Backer.E2ETests`. Those five are Windows-only by construction, not broken code. Green
-  otherwise; all seven suites measured on Linux 2026-12-24 against a local PostgreSQL:
+  otherwise; all seven suites measured on Linux 2026-12-25 against a local PostgreSQL:
   `Hannibal.Tests` 92 of 94, `WorkerRClone.Tests` 63 of 64 (the opt-in OneDrive check skips),
-  `Tools.Tests` 9 of 9, `WorkerGit.Tests` 28 of 30 (one skips), `Hannibal.IntegrationTests` 78 of
-  78, `BackerAgent.IntegrationTests` 19 of 22, `Backer.E2ETests` 6 of 7. `Hannibal.IntegrationTests`
+  `Tools.Tests` 9 of 9, `WorkerGit.Tests` 28 of 30 (one skips), `Hannibal.IntegrationTests` 91 of
+  91, `BackerAgent.IntegrationTests` 19 of 22, `Backer.E2ETests` 6 of 7. `Hannibal.IntegrationTests`
   and `Backer.E2ETests` skip cleanly with no PostgreSQL — a fully skipped suite also exits 0, so
   confirm they ran before calling integration coverage green.
 - **No CI.** There is no `.github/`, so nothing checks a PR and `NASSAU-PROCESS.md` §9's CI
@@ -204,7 +204,12 @@ JWT-based authentication with auto-refresh:
 - API issues tokens via `/api/authb/v1/token`
 - `AutoAuthHandler` in BackerAgent intercepts 401s and auto-refreshes
 - Frontend uses cookie auth with `HttpContextTokenProvider` for API calls
-- JWT config in `appsettings.json` under `Jwt:Key`, `Jwt:Issuer`, `Jwt:Audience`
+- `Jwt:Issuer` and `Jwt:Audience` are in `appsettings.json`; `Jwt:Key` is not in the repository.
+  Set `Jwt__Key` (live: in Coolify) or the user secret `Jwt:Key`; `scripts/dev-stack.sh` generates
+  one. The Api refuses to start without a key of at least 32 bytes
+- Signing up is closed unless `Registration:Enabled` is true, which only
+  `appsettings.Development.json` sets. To invite somebody to the live site, set
+  `Registration__Enabled=true` for as long as they need to sign up
 
 ## Storage Providers
 
@@ -220,6 +225,7 @@ Located in `worker/WorkerRClone/Services/Providers/`:
 - Database connection string: `ConnectionStrings:DefaultConnection`, else the
   `HANNIBAL_DB_CONNECTION` environment variable (what the live deployment uses),
   else a localhost fallback
+- `Jwt:Key`, `Registration:Enabled` - see "Authentication" above
 - `Hannibal:SkipStartupMigration` - skip the StartupMigrator at startup
   (default false; tests set it because their fixture already migrated)
 - `OAuth2:RedirectUri` - OAuth2 callback, defaults to `http://localhost:53682/`

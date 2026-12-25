@@ -2,12 +2,10 @@
 @using Hannibal.Client
 @using Hannibal.Services
 @using Microsoft.AspNetCore.Identity
-@using Microsoft.AspNetCore.Authentication
 @using Microsoft.AspNetCore.Authorization
 @using Microsoft.EntityFrameworkCore.Metadata.Internal
 @using Poe.Services
 @using System.Text.Json
-@inject IHttpContextAccessor HttpContextAccessor
 @inject IJSRuntime JsRuntime
 @inject IIdentityApiService IdentityApiService
 @inject NavigationManager Navigation
@@ -309,7 +307,7 @@
         }
     }
 
-    private async void _onDeleteAccount()
+    private async Task _onDeleteAccount()
     {
         bool confirmed = await JsRuntime.InvokeAsync<bool>("confirm", "Are you sure?");
         if (!confirmed)
@@ -317,16 +315,15 @@
             return;
         }
 
-        await HttpContextAccessor.HttpContext!.SignOutAsync("Cookies");
         var result = await IdentityApiService.DeleteUserAsync(_user!.Id, CancellationToken.None);
         if (!result)
         {
+            await JsRuntime.InvokeVoidAsync("alert", "Your account could not be deleted.");
             return;
         }
-        else
-        {
-            Navigation.NavigateTo($"{BasePath.Value}/login", forceLoad: true);
-        }
+
+        // Cookies cannot be written from inside the circuit, the logout page clears both.
+        Navigation.NavigateTo($"{BasePath.Value}/logout", forceLoad: true);
     }
     
     

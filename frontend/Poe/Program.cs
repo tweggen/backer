@@ -25,7 +25,8 @@ builder.Logging.AddSimpleConsole(options =>
 });
 
 builder.Services
-    .AddScoped<AuthState>();
+    .AddScoped<AuthState>()
+    .AddScoped<RegistrationState>();
 
 builder.Services
     // Clients
@@ -33,6 +34,15 @@ builder.Services
     .AddTransient<IdentityCookieHandler>()
     .AddIdentityApiClient(builder.Configuration)
     .AddHttpContextAccessor();
+
+/*
+ * Deleting an account needs the user's token. Added here and not in
+ * AddIdentityApiClient, because the agent uses that one to obtain its token in
+ * the first place. Typed clients are named after their interface.
+ */
+builder.Services
+    .AddHttpClient(nameof(IIdentityApiService))
+        .AddHttpMessageHandler<AddTokenHandler>();
     
 builder.Services
     .AddHttpClient("AuthenticatedClient")

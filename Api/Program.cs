@@ -137,11 +137,31 @@ builder.Services.AddAuthorization();
 // Build the application
 var app = builder.Build();
 
+// Checked on the final configuration rather than while registering services,
+// because a test host adds its configuration only when the host is built.
+JwtKeyValidator.Validate(app.Configuration["Jwt:Key"]);
+
 //app.UsePathBase("/api/v1");
 app.UseRouting();           // Enables endpoint routing
 app.UseAuthentication();    // Parses and validates tokens
 app.UseAuthorization();     // Applies authorization policies
 
+/*
+ * MapIdentityApi always maps the registration route, so closing it has to
+ * happen in front of it. Looking at the matched endpoint instead of the request
+ * path leaves no spelling of the path that slips through.
+ */
+app.Use(async (context, next) =>
+{
+    if (context.GetEndpoint() is RouteEndpoint { RoutePattern.RawText: "/api/auth/v1/register" }
+        && !app.Configuration.GetValue<bool>("Registration:Enabled"))
+    {
+        context.Response.StatusCode = StatusCodes.Status404NotFound;
+        return;
+    }
+
+    await next(context);
+});
 
 app.MapGroup("/api/auth/v1/").MapIdentityApi<IdentityUser>();
 
@@ -223,31 +243,36 @@ app.MapGet("/api/hannibal/v1/users/{id}", async (
     .WithOpenApi();
 
 
-app.MapDelete("/api/authb/v1/deleteUser", async (
-        SignInManager<IdentityUser> signInManager,
-        UserManager<IdentityUser> userManager,
-        ITokenService tokenService,
-        string userId) =>
-    {
-        Results<Ok, NotFound, InternalServerError> callResult;
-        
-        var user = await userManager.FindByIdAsync(userId);
-        if (user == null)
+// Tells the web frontend whether to offer signing up.
+app.MapGet("/api/authb/v1/registration", (IConfiguration configuration) =>
+        TypedResults.Ok(new RegistrationStatus
         {
-            return TypedResults.NotFound();
-        }
-        var deleteResult = await userManager.DeleteAsync(user);
-        if (deleteResult.Succeeded)
-        {
-            callResult = TypedResults.Ok();
-        }
-        else
-        {
-            callResult = TypedResults.InternalServerError();
-        }
+            Enabled = configuration.GetValue<bool>("Registration:Enabled")
+        }))
+    .WithName("GetRegistrationStatus")
+    .WithOpenApi();
 
-        return callResult;
+
+app.MapDelete("/api/authb/v1/deleteUser", async (
+        IHannibalService hannibalService,
+        string userId,
+        CancellationToken cancellationToken) =>
+    {
+        try
+        {
+            await hannibalService.DeleteUserAsync(userId, cancellationToken);
+            return Results.Ok();
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return Results.Unauthorized();
+        }
+        catch (KeyNotFoundException)
+        {
+            return Results.NotFound();
+        }
     })
+    .RequireAuthorization()
     .DisableAntiforgery()
     .WithName("DeleteUser")
     .WithOpenApi();
@@ -507,7 +532,8 @@ app.MapDelete("/api/hannibal/v1/jobs", async (
     CancellationToken cancellationToken) =>
 {
     await hannibalService.DeleteJobsAsync(cancellationToken);
-});
+})
+.RequireAuthorization();
 
 
 app.MapPut("/api/hannibal/v1/jobs/operation", async (

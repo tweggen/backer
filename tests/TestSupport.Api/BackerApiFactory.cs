@@ -1,11 +1,9 @@
 using System.Net.Http.Json;
-using System.Text;
 using Hannibal;
 using Hannibal.Configuration;
 using Hannibal.Data;
 using Hannibal.Services.Scheduling;
 using Microsoft.AspNetCore.Authentication.BearerToken;
-using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity.Data;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -17,7 +15,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
-using Microsoft.IdentityModel.Tokens;
 using OAuth2.Infrastructure;
 
 namespace TestSupport.Api;
@@ -38,9 +35,8 @@ namespace TestSupport.Api;
 /// <item>the <see cref="RuleScheduler"/> <see cref="IHostedService"/> descriptor
 /// is removed - with job creation enabled it writes <c>Job</c> rows on a
 /// background loop;</item>
-/// <item><c>Jwt:*</c> is deterministic and, more importantly, validation is
-/// bound to the *runtime* <see cref="IConfiguration"/> so signing and
-/// validation can never drift apart;</item>
+/// <item><c>Jwt:*</c> is deterministic; the validation itself is the
+/// product's own, so the tests cover it;</item>
 /// <item><c>OAuth2:Providers:*</c> is overridden both in configuration and via
 /// <c>PostConfigure&lt;OAuthOptions&gt;</c>, so the real user secrets loaded by
 /// <c>Api/Program.cs:25</c> can never reach an OAuth2 client;</item>
@@ -128,6 +124,7 @@ public sealed class BackerApiFactory : WebApplicationFactory<Program>
 
     private readonly SchedulerMode _schedulerMode;
     private readonly HubMode _hubMode;
+    private readonly IReadOnlyDictionary<string, string?> _extraConfiguration;
 
     /// <param name="schedulerMode">
     /// Defaults to <see cref="SchedulerMode.Removed"/>, which is what the
@@ -136,11 +133,16 @@ public sealed class BackerApiFactory : WebApplicationFactory<Program>
     /// <param name="hubMode">
     /// Defaults to <see cref="HubMode.Recording"/>, likewise.
     /// </param>
+    /// <param name="configuration">
+    /// Settings that win over the harness' own, for tests about configuration.
+    /// </param>
     public BackerApiFactory(
         PostgresFixture fixture,
         SchedulerMode schedulerMode = SchedulerMode.Removed,
-        HubMode hubMode = HubMode.Recording)
+        HubMode hubMode = HubMode.Recording,
+        IReadOnlyDictionary<string, string?>? configuration = null)
     {
+        _extraConfiguration = configuration ?? new Dictionary<string, string?>();
         _connectionString = fixture.ConnectionString;
         _schedulerMode = schedulerMode;
         _hubMode = hubMode;
@@ -159,6 +161,7 @@ public sealed class BackerApiFactory : WebApplicationFactory<Program>
         builder.ConfigureAppConfiguration((_, configuration) =>
         {
             configuration.AddInMemoryCollection(_testConfiguration()!);
+            configuration.AddInMemoryCollection(_extraConfiguration);
         });
 
         builder.ConfigureTestServices(services =>
@@ -170,7 +173,6 @@ public sealed class BackerApiFactory : WebApplicationFactory<Program>
                 _removeRuleSchedulerHostedService(services);
             }
 
-            _overrideJwtValidation(services);
             _overrideOAuth2Credentials(services);
             _overrideOAuth2ClientFactory(services);
 
@@ -199,6 +201,9 @@ public sealed class BackerApiFactory : WebApplicationFactory<Program>
         ["Jwt:Key"] = JwtKey,
         ["Jwt:Issuer"] = JwtIssuer,
         ["Jwt:Audience"] = JwtAudience,
+
+        // Off by default in the product; the tests register their own users.
+        ["Registration:Enabled"] = "true",
 
         ["OAuth2:Providers:onedrive:ClientId"] = OneDriveClientId,
         ["OAuth2:Providers:onedrive:ClientSecret"] = OneDriveClientSecret,
@@ -304,37 +309,6 @@ public sealed class BackerApiFactory : WebApplicationFactory<Program>
         var factoryType = descriptor.ImplementationFactory?.GetType();
         return factoryType is { IsGenericType: true }
                && factoryType.GetGenericArguments().Contains(typeof(RuleScheduler));
-    }
-
-
-    /// <summary>
-    /// Rebuilds the bearer token validation parameters from the *runtime*
-    /// <see cref="IConfiguration"/>.
-    ///
-    /// Program.cs reads Jwt:Key while registering the authentication handler,
-    /// whereas <c>TokenService</c> reads it when it mints a token. Binding
-    /// validation to the same configuration instance the minting side uses makes
-    /// the two sides agree by construction, whatever wins the configuration
-    /// layering.
-    /// </summary>
-    private static void _overrideJwtValidation(IServiceCollection services)
-    {
-        services
-            .AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)
-            .Configure<IConfiguration>((options, configuration) =>
-            {
-                options.TokenValidationParameters = new TokenValidationParameters
-                {
-                    ValidateIssuer = true,
-                    ValidateAudience = true,
-                    ValidateLifetime = false,
-                    ValidateIssuerSigningKey = true,
-                    ValidIssuer = configuration["Jwt:Issuer"],
-                    ValidAudience = configuration["Jwt:Audience"],
-                    IssuerSigningKey = new SymmetricSecurityKey(
-                        Encoding.UTF8.GetBytes(configuration["Jwt:Key"]!))
-                };
-            });
     }
 
 

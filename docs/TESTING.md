@@ -11,7 +11,7 @@ hosted agent, full loop) is documented in `docs/roadmap/planned/plan-e2e-test-ha
 | `tests/WorkerRClone.Tests` | 63 + 1 opt-in | nothing — pure unit (the opt-in one needs a live OneDrive account) |
 | `tests/Tools.Tests` | 9 | nothing — pure unit |
 | `tests/WorkerGit.Tests` | 30 | nothing — pure unit (1 fails and 1 skips on Linux, see below) |
-| `tests/Hannibal.IntegrationTests` | 78 | a local PostgreSQL (skips cleanly without one) |
+| `tests/Hannibal.IntegrationTests` | 91 | a local PostgreSQL (skips cleanly without one) |
 | `tests/BackerAgent.IntegrationTests` | 22 | nothing — hosts the agent against an in-process rclone stub (3 fail on Linux, see below) |
 | `tests/Backer.E2ETests` | 7 | a local PostgreSQL (skips cleanly without one; 1 fails on Linux, see below) |
 
@@ -104,6 +104,8 @@ in memory and:
 | Key | Purpose |
 |---|---|
 | `ConnectionStrings:DefaultConnection` | DB connection string. Takes precedence over the `HANNIBAL_DB_CONNECTION` environment variable, which still works and is what the live deployment uses. Falls back to `Host=localhost;Port=5432;Database=hannibal;Username=postgres;Password=admin`. |
+| `Jwt:Key` | Signing key for the Api's tokens. Not in the repository, and the Api refuses to start without one of at least 32 bytes. The test host supplies its own. |
+| `Registration:Enabled` | Whether people can sign up. Default false; `appsettings.Development.json` and the test host set it. |
 | `Hannibal:SkipStartupMigration` | When true, skips the `StartupMigrator` at startup (tests do this because their fixture already migrated). Default false (existing behaviour). |
 | `OAuth2:RedirectUri` | OAuth2 callback URI. Defaults to `http://localhost:53682/` — the BackerAgent's local callback listener — when unset, which is the production behaviour. |
 
