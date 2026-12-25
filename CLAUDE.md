@@ -41,9 +41,9 @@ For this repository specifically:
   stub git process … never started"), and `AC8_LongRunningGitJob_SurvivesThe120sServerTimeout_ViaHeartbeat`
   in `Backer.E2ETests`. Those five are Windows-only by construction, not broken code. Green
   otherwise; all seven suites measured on Linux 2026-12-25 against a local PostgreSQL:
-  `Hannibal.Tests` 139 of 141, `WorkerRClone.Tests` 53 of 54 (the opt-in OneDrive check skips),
-  `Tools.Tests` 9 of 9, `WorkerGit.Tests` 28 of 30 (one skips), `Hannibal.IntegrationTests` 153
-  of 153, `BackerAgent.IntegrationTests` 47 of 50, `Backer.E2ETests` 9 of 10. `Hannibal.IntegrationTests`
+  `Hannibal.Tests` 144 of 146, `WorkerRClone.Tests` 53 of 54 (the opt-in OneDrive check skips),
+  `Tools.Tests` 9 of 9, `WorkerGit.Tests` 28 of 30 (one skips), `Hannibal.IntegrationTests` 157
+  of 157, `BackerAgent.IntegrationTests` 49 of 52, `Backer.E2ETests` 9 of 10. `Hannibal.IntegrationTests`
   and `Backer.E2ETests` skip cleanly with no PostgreSQL — a fully skipped suite also exits 0, so
   confirm they ran before calling integration coverage green.
 - **No CI.** There is no `.github/`, so nothing checks a PR and `NASSAU-PROCESS.md` §9's CI
@@ -199,7 +199,8 @@ dotnet publish YourBacker\YourBacker.csproj  -c Release -r win-x64
 - **Storage**: Cloud or local storage configuration (credentials, provider type)
   - `UriSchema` is its name, and that of the rclone remote, never a path. A **local** storage has its
     base path in `Host`; without one, paths start at the root. The rules for both, and the uri that
-    rclone gets, are in `LocalStorage` (`application/Hannibal/Models/`), used by server, Poe and agent
+    rclone gets, are in `LocalStorage` (`application/Hannibal/Models/`), used by server, Poe and agent.
+    Only agents with the capability `local-base-path` get jobs with a base path
 - **Endpoint**: A specific path within a Storage, relative to the base path of a local one
 - **RuleScheduler**: Event-driven scheduler that creates Jobs from Rules
 

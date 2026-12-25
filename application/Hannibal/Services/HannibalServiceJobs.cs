@@ -148,6 +148,7 @@ public partial class HannibalService
             acquireNetworks = acquireParams.Networks.Trim();
         }
         var agentEngines = AgentCapabilities.Parse(acquireParams.Capabilities);
+        bool knowsLocalBasePath = AgentCapabilities.KnowsLocalBasePath(acquireParams.Capabilities);
         foreach (var candidate in listPossibleJobs)
         {
             var jobEngine = JobEngineClassifier.Classify(candidate.SourceEndpoint, candidate.DestinationEndpoint);
@@ -155,6 +156,16 @@ public partial class HannibalService
             {
                 _logger.LogInformation(
                     $"Skipping job {candidate.Id} because it needs engine {jobEngine} which is not among the agent's capabilities \"{acquireParams.Capabilities}\"");
+                continue;
+            }
+
+            if (!knowsLocalBasePath
+                && (LocalStorage.HasBasePath(candidate.SourceEndpoint.Storage)
+                    || LocalStorage.HasBasePath(candidate.DestinationEndpoint.Storage)))
+            {
+                _logger.LogWarning(
+                    "Skipping job {jobId} because a local storage of it has a base path, which agent {owner} is too old for. Update the agent.",
+                    candidate.Id, acquireParams.Owner);
                 continue;
             }
 
@@ -420,7 +431,7 @@ public partial class HannibalService
                          * which is what actually paces the retry.
                          */
                         _logger.LogInformation(
-                            "job {jobId} is done, terminally failed (guard tripped) - not requeued", jobStatus.JobId);
+                            "job {jobId} is done, terminally failed (guard tripped or paths refused) - not requeued", jobStatus.JobId);
                         job.State = Job.JobState.DoneFailure;
                         job.Owner = "";
                     }

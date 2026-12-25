@@ -741,18 +741,15 @@ public class RCloneService : BackgroundService
         CancellationToken cancellationToken)
     {
         Storage storage = endpoint.Storage;
-        bool isLocal = storage.Technology == LocalStorage.Technology;
-        string uri = isLocal
-            ? LocalStorage.RCloneUri(storage, endpoint.Path)
-            : $"{storage.UriSchema}:/{endpoint.Path}";
+        string uri = LocalStorage.RCloneUri(storage, endpoint.Path);
 
         /*
          * On Linux, rclone takes "D:/x" for a folder below its working
          * directory, and the job would seem to succeed.
          */
-        if (isLocal && storage.Host != "" && !Path.IsPathRooted(storage.Host))
+        if (LocalStorage.HasBasePath(storage) && !Path.IsPathRooted(storage.Host))
         {
-            throw new ArgumentException($"The base path '{storage.Host}' of the storage '{storage.UriSchema}' is not one of this computer.");
+            throw new LocalStorageException($"The base path '{storage.Host}' of the storage '{storage.UriSchema}' is not one of this computer.");
         }
 
         EndpointState es = new()
@@ -898,7 +895,7 @@ public class RCloneService : BackgroundService
                 job = await hannibalService.AcquireNextJobAsync(
                     new()
                     {
-                        Capabilities = "rclone",
+                        Capabilities = $"rclone,{AgentCapabilities.LocalBasePath}",
                         Owner = _ownerId,
                         Networks = _networkIdentifier?.GetCurrentNetwork() ?? "Unknown"
                     },
@@ -939,7 +936,10 @@ public class RCloneService : BackgroundService
                 using var scope = _serviceScopeFactory.CreateScope();
                 var hannibalService = scope.ServiceProvider.GetRequiredService<IHannibalServiceClient>();
                 var reportRes = await hannibalService.ReportJobAsync(new()
-                    { JobId = job.Id, State = Job.JobState.DoneFailure, Owner = _ownerId },
+                    {
+                        JobId = job.Id, State = Job.JobState.DoneFailure, Owner = _ownerId,
+                        Terminal = e is LocalStorageException
+                    },
                     cancellationToken);
             }
 

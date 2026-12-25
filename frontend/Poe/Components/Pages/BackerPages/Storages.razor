@@ -92,7 +92,7 @@ else
                         <div class="form-group">
                             <label>Base Path</label>
                             <InputText class="form-control" @bind-Value="_editingStorage.Host" placeholder="D:/Data or /srv/data"/>
-                            <small class="form-text text-muted">The paths of all endpoints of this storage are relative to it. If it is empty, they start at the root (on Windows, normally that of drive C:). An older agent ignores the base path: update the agent before you set one.</small>
+                            <small class="form-text text-muted">The paths of all endpoints of this storage are relative to it. If it is empty, they start at the root (on Windows, normally that of drive C:). An agent that is too old for base paths gets no jobs of a storage with one: update the agent first.</small>
                         </div>
                     }
                     else
@@ -333,7 +333,7 @@ else
                                 <div class="mb-3">
                                     <label for="host" class="form-label">Base Path: <span class="text-danger">*</span></label>
                                     <InputText id="host" placeholder="D:/Data or /srv/data" class="form-control" @bind-Value="_newStorage.Host"/>
-                                    <small class="form-text text-muted">Complete path of a folder on the agent machine, e.g. D:/Data or C:/Users/Anna on Windows, /srv/data or /home/anna on Linux. The paths of the endpoints are relative to it. An older agent ignores it: update the agent first.</small>
+                                    <small class="form-text text-muted">Complete path of a folder on the agent machine, e.g. D:/Data or C:/Users/Anna on Windows, /srv/data or /home/anna on Linux. The paths of the endpoints are relative to it. An agent that is too old for base paths gets no jobs of this storage: update the agent first.</small>
                                 </div>
                             }
                             else

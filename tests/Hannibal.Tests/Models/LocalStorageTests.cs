@@ -48,7 +48,7 @@ public class LocalStorageTests
     {
         var build = () => LocalStorage.RCloneUri(_storage(basePath), path);
 
-        build.Should().Throw<ArgumentException>().WithMessage(message);
+        build.Should().Throw<LocalStorageException>().WithMessage(message);
     }
 
 
@@ -58,7 +58,7 @@ public class LocalStorageTests
         var build = () => LocalStorage.RCloneUri(
             new Storage { Technology = "local", UriSchema = "/srv/data", Host = "/srv/data" }, "Documents");
 
-        build.Should().Throw<ArgumentException>().WithMessage("*name*");
+        build.Should().Throw<LocalStorageException>().WithMessage("*name*");
     }
 
 

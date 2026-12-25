@@ -105,8 +105,14 @@ The name of a remote is the name of its storage (`UriSchema`). The agent address
 `{name}:/{path}`, or as `{name}:{base path}/{path}` in a local storage with a base path (`Host`), for
 example `mypc:D:/Data/Documents` (`LocalStorage.RCloneUri`). There is no slash in front of the drive
 letter, because rclone would take `D:` for a folder. A job fails if the base path is not one of the
-agent's system, such as `D:/Data` on Linux. Agents from before BAK-97 ignore the base path and start
-at the root, so update an agent before setting one.
+agent's system, such as `D:/Data` on Linux, or if the endpoint's path leaves it. Such a job is not
+queued again; the rule makes its next one after its minimum retry time. With agents on both systems,
+use `Networks` to keep them apart.
+
+Agents from before BAK-97 ignore the base path and start at the root, where a Sync could delete files
+in the wrong folder. An agent that knows it therefore asks for jobs with the capabilities
+`rclone,local-base-path`. Without that word the server hands out no job with a base path: the job
+stays `Ready`, and the server's log names the agent to update.
 
 ## The rclone process
 

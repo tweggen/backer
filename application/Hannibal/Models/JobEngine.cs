@@ -63,6 +63,19 @@ public static class AgentCapabilities
     private const string GitCapability = "git";
 
     /**
+     * Not an engine: the agent knows that a local storage can have a base path
+     * (BAK-97). Older agents would start at the root of the drive instead, and
+     * a Sync would delete what it finds in the wrong folder there.
+     */
+    public const string LocalBasePath = "local-base-path";
+
+    public static bool KnowsLocalBasePath(string? capabilities)
+        => _tokens(capabilities).Contains(LocalBasePath);
+
+    private static string[] _tokens(string? capabilities)
+        => (capabilities ?? "").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+
+    /**
      * Splits on ',', trims, ignores empty entries, matches "rclone"/"git"
      * case-insensitively.
      *
@@ -78,19 +91,15 @@ public static class AgentCapabilities
     {
         var engines = new HashSet<JobEngine>();
 
-        if (!string.IsNullOrWhiteSpace(capabilities))
+        foreach (var token in _tokens(capabilities))
         {
-            foreach (var token in capabilities.Split(
-                         ',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+            if (string.Equals(token, RcloneCapability, StringComparison.OrdinalIgnoreCase))
             {
-                if (string.Equals(token, RcloneCapability, StringComparison.OrdinalIgnoreCase))
-                {
-                    engines.Add(JobEngine.Rclone);
-                }
-                else if (string.Equals(token, GitCapability, StringComparison.OrdinalIgnoreCase))
-                {
-                    engines.Add(JobEngine.Git);
-                }
+                engines.Add(JobEngine.Rclone);
+            }
+            else if (string.Equals(token, GitCapability, StringComparison.OrdinalIgnoreCase))
+            {
+                engines.Add(JobEngine.Git);
             }
         }
 

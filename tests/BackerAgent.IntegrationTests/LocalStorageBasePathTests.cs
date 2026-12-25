@@ -1,5 +1,6 @@
 using FluentAssertions;
 using Hannibal.Models;
+using NSubstitute;
 using TestSupport.Agent;
 using Xunit;
 using Endpoint = Hannibal.Models.Endpoint;
@@ -29,7 +30,43 @@ public class LocalStorageBasePathTests
         }
         else
         {
-            await create.Should().ThrowAsync<ArgumentException>().WithMessage("*not one of this computer*");
+            await create.Should().ThrowAsync<LocalStorageException>().WithMessage("*not one of this computer*");
         }
+    }
+
+
+    /// <summary>
+    /// A job whose paths lead nowhere must not come back at once and forever;
+    /// one that failed otherwise, here because rclone is gone, is tried again.
+    /// </summary>
+    [Theory]
+    [InlineData("../other", true)]
+    [InlineData("other", false)]
+    public async Task AJobWithRefusedPaths_FailsForGood(string path, bool isTerminal)
+    {
+        using var agent = await AgentHostFactory.CreateAsync();
+        var endpoint = new Endpoint
+        {
+            Path = path, Storage = new Storage { Technology = "local", UriSchema = "mypc", Host = "/srv/data" }
+        };
+        agent.Hannibal.AcquireNextJobAsync(
+                Arg.Is<AcquireParams>(p => p.Capabilities == "rclone,local-base-path"), Arg.Any<CancellationToken>())
+            .Returns(async _ =>
+            {
+                await agent.Stub.DisposeAsync();
+                return new Job
+                {
+                    Id = 97, Operation = Rule.RuleOperation.Copy,
+                    SourceEndpoint = endpoint, DestinationEndpoint = endpoint
+                };
+            }, _ => Task.FromResult<Job>(null!));
+        var reported = new TaskCompletionSource<JobStatus>();
+        agent.Hannibal.ReportJobAsync(
+            Arg.Do<JobStatus>(status => reported.TrySetResult(status)), Arg.Any<CancellationToken>());
+
+        await agent.StartAgentAsync();
+
+        (await reported.Task.WaitAsync(TimeSpan.FromSeconds(30))).Should().Match<JobStatus>(
+            s => s.JobId == 97 && s.State == Job.JobState.DoneFailure && s.Terminal == isTerminal);
     }
 }

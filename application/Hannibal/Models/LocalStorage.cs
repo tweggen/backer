@@ -2,6 +2,9 @@ using System.Text.RegularExpressions;
 
 namespace Hannibal.Models;
 
+/** The paths of a job lead nowhere on this computer. Trying again does not help. */
+public class LocalStorageException(string message) : Exception(message);
+
 /**
  * Rules for a storage of the technology "local": its UriSchema is the name of
  * the rclone remote, its Host the base path on the agent's computer. An empty
@@ -25,6 +28,8 @@ public static class LocalStorage
     private static readonly Regex _singleLetterPattern = new(@"^[A-Za-z]\z", RegexOptions.Compiled);
 
     private static readonly Regex _drivePattern = new(@"^[A-Za-z]:([/\\]|\z)", RegexOptions.Compiled);
+
+    public static bool HasBasePath(Storage storage) => storage.Technology == Technology && storage.Host != "";
 
     /** What is wrong with the name of a storage, or null. */
     public static string? NameError(string name)
@@ -76,7 +81,8 @@ public static class LocalStorage
     }
 
     /**
-     * Where rclone finds the path of an endpoint. There must not be a slash in
+     * Where rclone finds the path of an endpoint, whatever the technology. Only
+     * a local storage has a base path. There must not be a slash in
      * front of a drive letter: rclone then takes "D:" for the name of a folder.
      *
      * The agent is the last to see the paths, and checks them once more: the
@@ -85,7 +91,7 @@ public static class LocalStorage
      */
     public static string RCloneUri(Storage storage, string path)
     {
-        if (storage.Host == "")
+        if (!HasBasePath(storage))
         {
             return $"{storage.UriSchema}:/{path}";
         }
@@ -94,7 +100,7 @@ public static class LocalStorage
                     ?? BasePathError(storage.Host) ?? EndpointPathError(storage.Host, path);
         if (error != null)
         {
-            throw new ArgumentException(error);
+            throw new LocalStorageException(error);
         }
 
         // On Linux a backslash is part of a name.

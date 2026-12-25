@@ -210,6 +210,58 @@ public class JobAcquisitionCapabilityTests : ApiIntegrationTestBase
         await Fixture.ResetAsync();
     }
 
+    /// <summary>
+    /// BAK-97: an agent that does not know the base path of a local storage
+    /// would work in another folder, so it must not get such a job.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData("rclone", true)]
+    [InlineData("rclone", false)]
+    [InlineData("use_me", true)]
+    [InlineData("rclone,git", false)]
+    public async Task A_job_with_a_base_path_waits_for_an_agent_that_knows_it(string oldCapabilities, bool isSource)
+    {
+        await ArrangeAsync();
+        var email = UniqueEmail("base-path");
+        using var client = await CreateAuthenticatedClientAsync(email, Password);
+        var userId = await _userIdAsync(email);
+
+        // The one with the base path comes first, so an old agent has to pass it by.
+        var withBasePath = (await _seedRcloneAndGitJobsAsync(userId, gitJobSeededFirst: false)).RcloneJobId;
+        var other = (await _seedRcloneAndGitJobsAsync(userId, gitJobSeededFirst: false)).RcloneJobId;
+        await using (var context = Fixture.CreateContext())
+        {
+            var job = await context.Jobs.Include(j => j.SourceEndpoint.Storage)
+                .Include(j => j.DestinationEndpoint.Storage).SingleAsync(j => j.Id == withBasePath);
+            var storage = (isSource ? job.SourceEndpoint : job.DestinationEndpoint).Storage;
+            storage.Technology = "local";
+            storage.Host = "D:/Data";
+            await context.SaveChangesAsync();
+        }
+
+        async Task<List<int>> AcquireAllAsync(string capabilities)
+        {
+            var ids = new List<int>();
+            while (await _acquireAsync(client, capabilities) is { StatusCode: HttpStatusCode.OK } response)
+            {
+                ids.Add((await response.Content.ReadFromJsonAsync<Job>())!.Id);
+            }
+
+            return ids;
+        }
+
+        (await AcquireAllAsync(oldCapabilities)).Should().Contain(other).And.NotContain(withBasePath);
+        await using (var context = Fixture.CreateContext())
+        {
+            (await context.Jobs.SingleAsync(j => j.Id == withBasePath))
+                .Should().Match<Job>(j => j.State == Job.JobState.Ready && j.Owner == "");
+        }
+
+        (await AcquireAllAsync("rclone,local-base-path")).Should().Equal(withBasePath);
+
+        await Fixture.ResetAsync();
+    }
+
     private static async Task<HttpResponseMessage> _acquireAsync(HttpClient client, string? capabilities)
     {
         var acquireParams = new AcquireParams
