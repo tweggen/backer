@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Hannibal;
 using Hannibal.Client;
+using Hannibal.Configuration;
 using Hannibal.Models;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -30,7 +31,12 @@ public abstract class OAuthStorageProviderBase : StorageProviderBase
     /// <inheritdoc />
     public override async Task InitializeAsync(StorageState state, CancellationToken cancellationToken)
     {
-        state.OAuthClient = OAuth2ClientFactory.CreateOAuth2Client(new Guid(), Technology);
+        state.OAuthClient = OAuth2ClientFactory.CreateOAuth2Client(new Guid(), Technology,
+            new OAuthProviderOptions
+            {
+                ClientId = state.Storage.ClientId,
+                ClientSecret = state.Storage.ClientSecret
+            });
         await RefreshTokensAsync(state, cancellationToken);
     }
 

@@ -80,10 +80,7 @@ New state configuration:
 
 #### RCloneConfigManager.cs
 
-New methods for configuration comparison:
-- `ExportToString()` - Export config to string for comparison
-- `LoadFromString(string)` - Load config from string
-- Existing `GetRemote(string)` - Retrieve specific remote config
+- `GetRemote(string)` - Retrieve specific remote config for comparison
 
 #### RCloneStorages.cs
 
@@ -324,7 +321,6 @@ Potential improvements:
 - `Services/ServiceEvent.cs` - Added 2 new events
 - `Models/RCloneServiceState.cs` - Added RestartingForReauth state
 - `Services/RCloneStateMachine.cs` - Added state config and transitions
-- `Services/RCloneConfigManager.cs` - Added ExportToString, LoadFromString
 - `Services/RCloneStorages.cs` - Added forceRefresh parameter, ClearStorageStates
 - `Services/RCloneService.cs` - Added SignalR handler, 3 new methods, updated ExecuteAsync
 

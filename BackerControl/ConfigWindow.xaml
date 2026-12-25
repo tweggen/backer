@@ -6,7 +6,7 @@
         xmlns:local="clr-namespace:BackerControl"
         mc:Ignorable="d"
         Title="Configuration"
-        Height="250" Width="400"
+        Height="265" Width="400"
         WindowStartupLocation="CenterScreen"
         >
     
@@ -35,7 +35,10 @@
 
         <!-- Password -->
         <TextBlock Grid.Row="2" Grid.Column="0" Text="Password:" VerticalAlignment="Center"/>
-        <PasswordBox Grid.Row="2" Grid.Column="1" Name="PasswordBox" Margin="5"/>
+        <StackPanel Grid.Row="2" Grid.Column="1">
+            <PasswordBox Name="PasswordBox" Margin="5,5,5,0"/>
+            <TextBlock Name="PasswordHintText" Margin="5,0,5,5" Foreground="Gray" FontSize="10"/>
+        </StackPanel>
 
         <TextBlock Grid.Row="3" Grid.Column="0" Text="Autostart:" VerticalAlignment="Center"/>
         <CheckBox Grid.Row="3" Grid.Column="1" Name="AutostartCheckBox" Content="Enable Autostart" Margin="5"/>

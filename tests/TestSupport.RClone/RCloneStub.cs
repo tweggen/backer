@@ -36,14 +36,6 @@ namespace TestSupport.RClone;
 /// </summary>
 public sealed class RCloneStub : IAsyncDisposable
 {
-    /// <summary>
-    /// The credentials <c>RCloneService</c> hardcodes when talking to rclone
-    /// (<c>worker/WorkerRClone/Services/RCloneService.cs:1036-1039</c>).
-    /// </summary>
-    public const string DefaultUsername = "who";
-
-    public const string DefaultPassword = "how";
-
     private static readonly TimeSpan DefaultWaitTimeout = TimeSpan.FromSeconds(10);
 
     private readonly WebApplication _app;
@@ -59,23 +51,27 @@ public sealed class RCloneStub : IAsyncDisposable
     private int _nextJobId;
     private bool _quitRequested;
 
+    private readonly string _login;
+
     private RCloneStub(WebApplication app, string username, string password)
     {
         _app = app;
+        _login = $"{username}:{password}";
         _expectedAuthHeader =
-            "Basic " + Convert.ToBase64String(Encoding.UTF8.GetBytes($"{username}:{password}"));
+            "Basic " + Convert.ToBase64String(Encoding.UTF8.GetBytes(_login));
     }
 
     /// <summary>
-    /// Starts a stub on an ephemeral loopback port. Two stubs can run at once.
+    /// Starts a stub, by default on an ephemeral loopback port, so that two can run at once.
     /// </summary>
     public static async Task<RCloneStub> StartAsync(
-        string username = DefaultUsername,
-        string password = DefaultPassword,
+        string username = "stub-user",
+        string password = "stub-password",
+        string url = "http://127.0.0.1:0",
         CancellationToken cancellationToken = default)
     {
         var builder = WebApplication.CreateSlimBuilder();
-        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        builder.WebHost.UseUrls(url);
         builder.Logging.ClearProviders();
 
         var app = builder.Build();
@@ -90,6 +86,9 @@ public sealed class RCloneStub : IAsyncDisposable
     public string BaseAddress =>
         _app.Urls.FirstOrDefault()
         ?? throw new InvalidOperationException("The stub is not listening on any address.");
+
+    /// <summary>The address with the login, as <c>RCloneService:RCloneUrl</c> takes it.</summary>
+    public string AddressWithLogin => BaseAddress.Replace("://", $"://{_login}@");
 
     /// <summary>
     /// An <see cref="HttpClient"/> pointed at the stub and carrying the same

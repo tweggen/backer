@@ -11,6 +11,12 @@ public partial class ConfigWindow : Window
     private readonly HttpClient _http = new() { BaseAddress = new Uri("http://localhost:5931") };
     private bool _isSaving = false;
 
+    /// <summary>
+    /// The account whose password the agent has. For this one the password can
+    /// be left empty to keep it; the agent never sends it here.
+    /// </summary>
+    private string? _accountWithPassword;
+
     public ConfigWindow()
     {
         InitializeComponent();
@@ -21,12 +27,13 @@ public partial class ConfigWindow : Window
     {
         try
         {
-            var options = await _http.GetFromJsonAsync<RCloneServiceOptions>("/config");
+            var config = await _http.GetFromJsonAsync<AgentConfig>("/config");
             
-            CloudUrlTextBox.Text = options?.UrlSignalR ?? "";
-            EmailTextBox.Text = options?.BackerUsername ?? "";
-            PasswordBox.Text = options?.BackerPassword ?? "";
-            AutostartCheckBox.IsChecked = options?.Autostart ?? false;
+            CloudUrlTextBox.Text = config?.UrlSignalR ?? "";
+            EmailTextBox.Text = config?.BackerUsername ?? "";
+            PasswordBox.Text = "";
+            AutostartCheckBox.IsChecked = config?.Autostart ?? false;
+            SetAccountWithPassword(config is { HasPassword: true } ? config.BackerUsername : null);
         }
         catch (HttpRequestException ex)
         {
@@ -38,6 +45,12 @@ public partial class ConfigWindow : Window
             PasswordBox.Text = "";
             AutostartCheckBox.IsChecked = false;
         }
+    }
+
+    private void SetAccountWithPassword(string? account)
+    {
+        _accountWithPassword = account;
+        PasswordBox.Watermark = account != null ? "Leave empty to keep" : null;
     }
 
     private void ClearAllErrors()
@@ -102,26 +115,23 @@ public partial class ConfigWindow : Window
 
         // Validate Password
         var password = PasswordBox.Text ?? "";
-        if (string.IsNullOrWhiteSpace(password))
+        if (string.IsNullOrWhiteSpace(password)
+            && !string.Equals(email, _accountWithPassword, StringComparison.OrdinalIgnoreCase))
         {
-            SetError(PasswordErrorText, "Password is required.");
+            SetError(PasswordErrorText, "The password of this account is required.");
             isValid = false;
         }
 
         return isValid;
     }
 
-    private RCloneServiceOptions BuildOptionsFromForm()
+    private AgentConfigUpdate BuildOptionsFromForm()
     {
-        return new RCloneServiceOptions
-        {
-            BackerUsername = EmailTextBox.Text?.Trim() ?? "",
-            BackerPassword = PasswordBox.Text ?? "",
-            UrlSignalR = CloudUrlTextBox.Text?.Trim() ?? "",
-            RClonePath = "",
-            RCloneOptions = "",
-            Autostart = AutostartCheckBox.IsChecked ?? false
-        };
+        return new AgentConfigUpdate(
+            UrlSignalR: CloudUrlTextBox.Text?.Trim() ?? "",
+            BackerUsername: EmailTextBox.Text?.Trim() ?? "",
+            BackerPassword: PasswordBox.Text ?? "",
+            Autostart: AutostartCheckBox.IsChecked ?? false);
     }
 
     /// <summary>
@@ -140,7 +150,7 @@ public partial class ConfigWindow : Window
     /// Attempts to save the configuration to the local BackerAgent service.
     /// Returns the result and handles displaying appropriate error messages.
     /// </summary>
-    private async Task<SaveResult> TrySaveConfigAsync(RCloneServiceOptions options)
+    private async Task<SaveResult> TrySaveConfigAsync(AgentConfigUpdate options)
     {
         try
         {
@@ -149,6 +159,8 @@ public partial class ConfigWindow : Window
             
             if (response.IsSuccessStatusCode)
             {
+                SetAccountWithPassword(options.BackerUsername);
+
                 // Saved, but the agent keeps its previous account until a restart.
                 var notice = (await response.Content.ReadAsStringAsync()).Trim('"');
                 if (notice.Length > 0)

@@ -3,16 +3,18 @@ using System;
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
 
 namespace Tools;
 
-public class ConfigHelper<TOptions> where TOptions : class, new()
+public class ConfigHelper<TOptions> : IDisposable where TOptions : class, new()
 {
 
     private readonly string _configFilePath;
+    private readonly PhysicalFileProvider _files;
     public IConfigurationRoot Configuration { get; }
 
     private ILogger<ConfigHelper<TOptions>> _logger;
@@ -57,8 +59,9 @@ public class ConfigHelper<TOptions> where TOptions : class, new()
 
         _logger.LogInformation($"envName = {envName}, machine = {machine}");
         
+        _files = new PhysicalFileProvider(configDirectory);
         var builder = new ConfigurationBuilder()
-            .SetBasePath(configDirectory)
+            .SetFileProvider(_files)
             .AddJsonFile("appsettings.json", optional: true, reloadOnChange: true)
             .AddJsonFile($"appsettings.{envName}.json", optional: true, reloadOnChange: true) 
             .AddJsonFile($"appsettings.{envName}.{machine}.json", optional: true, reloadOnChange: true)            
@@ -69,19 +72,30 @@ public class ConfigHelper<TOptions> where TOptions : class, new()
             .AddCommandLine(Environment.GetCommandLineArgs());
 
         Configuration = builder.Build();
-        _logger.LogInformation(Configuration.GetDebugView());
     }
 
     /// <summary>
-    /// Load the full options object from ProgramData JSON.
+    /// Stop watching the files.
+    /// </summary>
+    public void Dispose()
+    {
+        (Configuration as IDisposable)?.Dispose();
+        _files.Dispose();
+    }
+
+    /// <summary>
+    /// Load what <see cref="Save"/> wrote.
     /// </summary>
     public TOptions Load()
     {
         if (!File.Exists(_configFilePath))
             return new TOptions();
 
-        var json = File.ReadAllText(_configFilePath);
-        return JsonSerializer.Deserialize<TOptions>(json) ?? new TOptions();
+        return new ConfigurationBuilder()
+            .AddJsonFile(_configFilePath)
+            .Build()
+            .GetSection(_sectionName())
+            .Get<TOptions>() ?? new TOptions();
     }
 
     /// <summary>
@@ -89,16 +103,10 @@ public class ConfigHelper<TOptions> where TOptions : class, new()
     /// </summary>
     public void Save(TOptions options)
     {
-        var sectionName = typeof(TOptions).Name;
-        if (sectionName.EndsWith("Options", StringComparison.OrdinalIgnoreCase))
-        {
-            sectionName = sectionName.Substring(0, sectionName.Length - "Options".Length);
-        }
-
         // Wrap the options under the section
         var wrapper = new Dictionary<string, TOptions>
         {
-            { sectionName, options }
+            { _sectionName(), options }
         };
 
         var json = JsonSerializer.Serialize(wrapper,
@@ -112,6 +120,14 @@ public class ConfigHelper<TOptions> where TOptions : class, new()
         var tempFile = _configFilePath + ".tmp";
         File.WriteAllText(tempFile, json);
         File.Move(tempFile, _configFilePath, overwrite: true);
+    }
+
+    private static string _sectionName()
+    {
+        var sectionName = typeof(TOptions).Name;
+        return sectionName.EndsWith("Options", StringComparison.OrdinalIgnoreCase)
+            ? sectionName.Substring(0, sectionName.Length - "Options".Length)
+            : sectionName;
     }
 
     /// <summary>

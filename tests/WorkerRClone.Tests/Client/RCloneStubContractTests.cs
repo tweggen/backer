@@ -230,16 +230,8 @@ public class RCloneStubContractTests
     }
 
     [Fact]
-    public async Task TheAcceptedCredentialsAreTheOnesTheAgentHardcodes()
+    public async Task RequestsWithAnotherLogin_AreRejected()
     {
-        /*
-         * RCloneService builds its basic auth header from the literal
-         * "who:how" (RCloneService.cs:1036-1039). If that ever changes, this
-         * test is the one that should fail.
-         */
-        RCloneStub.DefaultUsername.Should().Be("who");
-        RCloneStub.DefaultPassword.Should().Be("how");
-
         await using var stub = await RCloneStub.StartAsync(username: "someone", password: "else");
 
         using var wrong = new HttpClient { BaseAddress = new Uri(stub.BaseAddress) };

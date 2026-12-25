@@ -13,7 +13,7 @@ public class OAuth2ClientFactory : IOAuth2ClientFactory
     /// </summary>
     public const string DefaultRedirectUri = "http://localhost:53682/";
 
-    private OAuthOptions _oauthOptions;
+    private readonly OAuthOptions _oauthOptions;
 
     /// <summary>
     /// Supplies the RestSharp transport used by the created clients. Defaults to
@@ -38,13 +38,6 @@ public class OAuth2ClientFactory : IOAuth2ClientFactory
     }
 
 
-    public void OnUpdateOptions(OAuthOptions? oauthOptions)
-    {
-        if (null == oauthOptions) return;
-        _oauthOptions = oauthOptions;
-    }
-
-
     /// <summary>
     /// The configured redirect URI, falling back to <see cref="DefaultRedirectUri"/>
     /// when <c>OAuth2:RedirectUri</c> is unset or blank.
@@ -57,13 +50,8 @@ public class OAuth2ClientFactory : IOAuth2ClientFactory
 
 
     private OAuth2.Client.Impl.MicrosoftGraphClient _createMicrosoftOAuthClient(
-        Guid stateId)
+        Guid stateId, OAuthProviderOptions provider)
     {
-        if (!_oauthOptions.Providers.TryGetValue("onedrive", out var provider))
-        {
-            throw new KeyNotFoundException("provider onedrive not found");
-        }
-
         var oauth2Client = new OAuth2.Client.Impl.MicrosoftGraphClient(
             stateId,
             _requestFactoryProvider(),
@@ -79,13 +67,8 @@ public class OAuth2ClientFactory : IOAuth2ClientFactory
 
 
     private OAuth2.Client.Impl.DropboxClient _createDropboxOAuthClient(
-        Guid stateId)
+        Guid stateId, OAuthProviderOptions provider)
     {
-        if (!_oauthOptions.Providers.TryGetValue("dropbox", out var provider))
-        {
-            throw new KeyNotFoundException("provider dropbox not found");
-        }
-
         var oauth2Client = new OAuth2.Client.Impl.DropboxClient(
             stateId,
             _requestFactoryProvider(),
@@ -102,15 +85,8 @@ public class OAuth2ClientFactory : IOAuth2ClientFactory
 
 
     private OAuth2.Client.Impl.GoogleClient _createGoogleOAuthClient(
-        Guid stateId)
+        Guid stateId, OAuthProviderOptions provider)
     {
-        // Support both "google" and "googledrive" as provider keys
-        if (!_oauthOptions.Providers.TryGetValue("googledrive", out var provider) &&
-            !_oauthOptions.Providers.TryGetValue("google", out provider))
-        {
-            throw new KeyNotFoundException("provider googledrive/google not found");
-        }
-
         var oauth2Client = new OAuth2.Client.Impl.GoogleClient(
             stateId,
             _requestFactoryProvider(),
@@ -132,18 +108,30 @@ public class OAuth2ClientFactory : IOAuth2ClientFactory
     public OAuth2Client CreateOAuth2Client(
         Guid stateId, string provider)
     {
+        // Support both "google" and "googledrive" as provider keys
+        string[] keys = provider is "google" or "googledrive" ? ["googledrive", "google"] : [provider];
+        var configured = keys.FirstOrDefault(_oauthOptions.Providers.ContainsKey)
+            ?? throw new KeyNotFoundException($"provider {string.Join("/", keys)} not found");
+
+        return CreateOAuth2Client(stateId, provider, _oauthOptions.Providers[configured]);
+    }
+
+
+    public OAuth2Client CreateOAuth2Client(
+        Guid stateId, string provider, OAuthProviderOptions credentials)
+    {
         OAuth2Client oauth2Client;
         switch (provider)
         {
             case "onedrive":
-                oauth2Client = _createMicrosoftOAuthClient(stateId);
+                oauth2Client = _createMicrosoftOAuthClient(stateId, credentials);
                 break;
             case "dropbox":
-                oauth2Client = _createDropboxOAuthClient(stateId);
+                oauth2Client = _createDropboxOAuthClient(stateId, credentials);
                 break;
             case "google":
             case "googledrive":
-                oauth2Client = _createGoogleOAuthClient(stateId);
+                oauth2Client = _createGoogleOAuthClient(stateId, credentials);
                 break;
             default:
                 throw new KeyNotFoundException($"OAuth2 provider '{provider}' not found.");

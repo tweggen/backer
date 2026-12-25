@@ -24,10 +24,10 @@ public partial class ConfigWindow : Window
             // LoadingIndicator.Visibility = Visibility.Visible;
 
             //var data = await FetchDataAsync("https://api.example.com/data");
-            var options = await http.GetFromJsonAsync<RCloneServiceOptions>("/config");
+            var options = await http.GetFromJsonAsync<AgentConfig>("/config");
             CloudUrlTextBox.Text = options?.UrlSignalR ?? "nothing";
             EmailTextBox.Text = options?.BackerUsername ?? "your@email.com";
-            PasswordBox.Password = options?.BackerPassword ?? "secret";
+            PasswordHintText.Text = options is { HasPassword: true } ? "Leave empty to keep" : "";
             AutostartCheckBox.IsChecked = options?.Autostart ?? false;
 
             // Load version information
@@ -66,16 +66,14 @@ public partial class ConfigWindow : Window
         string password = PasswordBox.Password;
         bool isAutostartEnabled = AutostartCheckBox.IsChecked ?? false;
         
-        RCloneServiceOptions options = new ()
+        AgentConfigUpdate options = new(cloudUrl, email, password, isAutostartEnabled);
+        var response = await http.PutAsJsonAsync("/config", options);
+        if (!response.IsSuccessStatusCode)
         {
-            BackerUsername = email,
-            BackerPassword = password,
-            UrlSignalR = cloudUrl,
-            RClonePath = "",
-            RCloneOptions = "",
-            Autostart = isAutostartEnabled
-        };
-        await http.PutAsJsonAsync("/config", options);
+            System.Windows.MessageBox.Show(
+                $"Not saved: {await response.Content.ReadAsStringAsync()}");
+            return;
+        }
 
         // Close the window after "saving"
         Close();

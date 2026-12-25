@@ -41,9 +41,9 @@ For this repository specifically:
   stub git process … never started"), and `AC8_LongRunningGitJob_SurvivesThe120sServerTimeout_ViaHeartbeat`
   in `Backer.E2ETests`. Those five are Windows-only by construction, not broken code. Green
   otherwise; all seven suites measured on Linux 2026-12-25 against a local PostgreSQL:
-  `Hannibal.Tests` 92 of 94, `WorkerRClone.Tests` 63 of 64 (the opt-in OneDrive check skips),
+  `Hannibal.Tests` 92 of 94, `WorkerRClone.Tests` 53 of 54 (the opt-in OneDrive check skips),
   `Tools.Tests` 9 of 9, `WorkerGit.Tests` 28 of 30 (one skips), `Hannibal.IntegrationTests` 136
-  of 136, `BackerAgent.IntegrationTests` 24 of 27, `Backer.E2ETests` 8 of 9. `Hannibal.IntegrationTests`
+  of 136, `BackerAgent.IntegrationTests` 46 of 49, `Backer.E2ETests` 8 of 9. `Hannibal.IntegrationTests`
   and `Backer.E2ETests` skip cleanly with no PostgreSQL — a fully skipped suite also exits 0, so
   confirm they ran before calling integration coverage green.
 - **No CI.** There is no `.github/`, so nothing checks a PR and `NASSAU-PROCESS.md` §9's CI
@@ -221,7 +221,10 @@ JWT-based authentication with auto-refresh:
   rclone runs with that account's storages, and another account's jobs must not reach them
 - **OAuth client ids and secrets come from the server's configuration only.** The Api ignores the
   ones clients send, and at startup copies a changed secret into connected storages
-  (`OAuthClientSecrets`)
+  (`OAuthClientSecrets`). The agent has none; it uses those stored with each storage
+- **The agent's port 5931 has no login.** It listens on loopback only and `LocalRequestGuard` keeps
+  web pages out, but every program on the computer can use it, so no answer may contain a credential.
+  `docs/BACKERAGENT_CONFIGURATION.md` says what it accepts
 
 ## Storage Providers
 
@@ -250,6 +253,8 @@ Located in `worker/WorkerRClone/Services/Providers/`:
 - `RCloneService:SkipJobAcquisition` - agent logs in, connects and starts rclone
   but never acquires jobs, rclone or git (for smoke tests beside the user's
   live agents); `GitWorker:SkipJobAcquisition` gates only the git worker
+- rclone is always the agent's own process, on a free loopback port with a new login at every start.
+  `RCloneService:RCloneUrl` (with the login in it) is for tests only
 
 ## Database Migrations
 

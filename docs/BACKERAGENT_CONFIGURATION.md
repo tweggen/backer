@@ -9,10 +9,12 @@
 | `BackerUsername` | `string?` | Credentials for API authentication |
 | `BackerPassword` | `string?` | Credentials for API authentication |
 | `RClonePath` | `string?` | Path to the rclone executable |
-| `RCloneOptions` | `string?` | CLI options passed to rclone |
+| `RCloneOptions` | `string?` | CLI options passed to rclone. Flags for its remote control (`--rc-addr`, `--rc-user`, `--rc-pass`, `--rc-htpasswd`, `--rc-no-auth`) are taken out: the agent decides those itself |
 | `UrlSignalR` | `string?` | Must be set, but the agent connects to `HannibalServiceClient:BaseUrl` |
 | `Autostart` | `bool` | Whether to begin rclone operations automatically on startup |
-| `OAuth2` | `OAuthOptions?` | Nested provider client IDs/secrets (OneDrive, Dropbox) |
+
+The agent has no OAuth client secrets. It refreshes the tokens of a storage with the client id and
+secret stored with that storage on the server, as rclone does.
 
 **`GitWorkerOptions`** (`worker/WorkerGit/Configuration/GitWorkerOptions.cs`,
 bound from the `GitWorker` section) configures the second transfer engine. Two
@@ -35,14 +37,13 @@ stay queued — check the probe first when git rules do not run.
 
 Sources are listed lowest to highest precedence:
 
-1. **`appsettings.json`** — base settings (rclone path, options, API URL, empty OAuth2 provider stubs)
+1. **`appsettings.json`** — base settings (rclone path, options, API URL)
 2. **`appsettings.{Environment}.json`** — environment-specific overrides
 3. **`appsettings.{Environment}.{MachineName}.json`** — machine-specific overrides
 4. **`config.json`** — runtime-writable config, loaded by `ConfigHelper`
 5. **User secrets** — development only (`AddUserSecrets<Program>`)
-6. **In-memory collection** — hardcoded OAuth2 client IDs and obscured secrets (`Program.cs`)
-7. **Environment variables**
-8. **Command-line arguments**
+6. **Environment variables**
+7. **Command-line arguments**
 
 ## ConfigHelper — Runtime Configuration Persistence
 
@@ -54,14 +55,17 @@ Sources are listed lowest to highest precedence:
     - Windows: `%ProgramData%\Backer\Config`
     - macOS: `/Library/Application Support/Backer/Config`
     - Linux: `/etc/Backer` or `/var/lib/Backer/config`
+  - On Windows the installer leaves `%ProgramData%\Backer`, with the configuration and the logs, to
+    the service and to administrators, also when it updates an existing installation. It then also
+    empties the logs and `Config\git-cache`
 - **`Save(TOptions)`**: writes the options wrapped in the section name (e.g. `{"RCloneService": {...}}`) atomically to `config.json`
-- **`Load()`**: reads `config.json` and merges it into the configuration pipeline
+- **`Load()`**: reads back what `Save` wrote, without the other sources
 - The `PUT /config` endpoint in `Program.cs` calls `configHelper.Save()` — this is how YourBacker (the desktop app) writes configuration to the agent
 
 ## DI Registration Chain (Program.cs)
 
 ```
-ConfigHelper<RCloneServiceOptions>     <- loads config.json + user secrets + in-memory OAuth2 secrets
+ConfigHelper<RCloneServiceOptions>     <- loads config.json + user secrets
    | (merged into builder.Configuration)
    v
 Configure<RCloneServiceOptions>        <- binds "RCloneService" section to options
@@ -73,7 +77,7 @@ AddRCloneService                       <- OAuth2ClientFactory + storage provider
 ### AddRCloneService (worker/WorkerRClone/DependencyInjection.cs)
 
 - Binds `RCloneServiceOptions` from the `"RCloneService"` configuration section
-- Registers `OAuth2ClientFactory` as singleton, subscribing to `IOptionsMonitor<RCloneServiceOptions>` changes
+- Registers `OAuth2ClientFactory` as singleton, without credentials of its own
 - Registers storage providers via `AddStorageProviders()`
 - Registers `RCloneService` as a hosted service
 
@@ -90,13 +94,26 @@ AddRCloneService                       <- OAuth2ClientFactory + storage provider
 
 Separate from the .NET configuration system, `RCloneConfigManager` (`worker/WorkerRClone/Services/RCloneConfigManager.cs`) manages the **rclone config file** (INI format with `[remoteName]` sections):
 
-- Parses/writes rclone INI format: `LoadFromFile()`, `SaveToFile()`, `LoadFromString()`, `ExportToString()`
+- Writes the rclone INI format (`SaveToFile()`). The file is never read back: it is rebuilt from the
+  storages of the agent's account at every start, so nothing of an earlier account stays in it
 - Tracks remotes as `Dictionary<remoteName, Dictionary<key, value>>`
 - `AddOrUpdateRemote()` returns `bool` indicating whether anything actually changed — powers the "smart restart" decision during storage reauthentication
 - Thread-safe via lock
 - Atomic file writes (write to `.tmp`, then copy+delete)
 
+## The rclone process
+
+The agent always starts its own rclone and stops it again when it stops. rclone listens on a free
+port of 127.0.0.1 with a login that is new at every start, which it gets through its environment. An
+rclone that is already running is never used. Only tests set `RCloneService:RCloneUrl`, login
+included (`http://user:password@127.0.0.1:1234`), to use a stub instead.
+
 ## Network Ports
+
+Both listen on this computer only (127.0.0.1 and ::1). `BackerAgent/LocalRequestGuard.cs` refuses
+other host names than `localhost`, `127.0.0.1` and `[::1]`, and requests with the `Origin` of another
+site, so that a web page open on the same computer cannot control the agent. The OAuth2 return page
+is exempt from the second check. There is no login: every program on this computer can use the port.
 
 | Port | Purpose |
 |------|---------|
@@ -107,8 +124,8 @@ Separate from the .NET configuration system, `RCloneConfigManager` (`worker/Work
 
 | Endpoint | Method | Purpose |
 |----------|--------|---------|
-| `/config` | GET | Returns current `RCloneServiceOptions` |
-| `/config` | PUT | Saves new config (URL + credentials) via ConfigHelper. Strips `RClonePath`, `RCloneOptions`, `OAuth2` to prevent overwriting infrastructure settings |
+| `/config` | GET | Returns the server address, the user name, autostart and whether a password is stored (`AgentConfig`), never the password |
+| `/config` | PUT | Saves those settings and the password (`AgentConfigUpdate`) via ConfigHelper. Without a password the stored one stays, but another user name needs one |
 | `/storages` | PUT | Updates storage-specific options at runtime |
 | `/status` | GET | Returns current state machine state |
 | `/start` | POST | Start job processing |
@@ -118,7 +135,7 @@ Separate from the .NET configuration system, `RCloneConfigManager` (`worker/Work
 | `/jobtransfers` | GET | Get current job transfer statistics |
 | `/health` | GET | Health check |
 
-The `PUT /config` endpoint deliberately nulls out `RClonePath`, `RCloneOptions`, and `OAuth2` before saving — these are infrastructure settings that should only come from `appsettings.json` or in-memory defaults, not be overwritten by the desktop control app.
+`PUT /config` accepts nothing else: what the agent starts and where it writes its files is not for the desktop control app to decide. Other settings in the `RCloneService` section of `config.json` stay; other sections are lost, as `Save` writes only this one.
 
 ## Key Files
 
@@ -130,9 +147,10 @@ The `PUT /config` endpoint deliberately nulls out `RClonePath`, `RCloneOptions`,
 | `worker/WorkerRClone/Configuration/RCloneServiceOptions.cs` | Central options model |
 | `worker/WorkerRClone/DependencyInjection.cs` | `AddRCloneService` registration |
 | `BackerAgent/DependencyInjection.cs` | `AddBackgroundHannibalServiceClient` registration |
+| `BackerAgent/LocalRequestGuard.cs` | Refuses requests from other sites |
 | `Tools/ConfigHelper.cs` | Runtime config load/save to `config.json` |
 | `Tools/AutoAuthHandler.cs` | JWT auto-refresh HTTP handler |
 | `Tools/ConstantTokenProvider.cs` | In-memory JWT token holder |
 | `Tools/NetworkIdentifierHostedService.cs` | Network change monitoring |
-| `worker/WorkerRClone/Services/RCloneConfigManager.cs` | rclone INI config manager |
+| `worker/WorkerRClone/Services/RCloneConfigManager.cs` | Writes the rclone INI config |
 | `application/Hannibal/OAuth2ClientFactory.cs` | OAuth2 client creation per provider |
