@@ -3,6 +3,7 @@
 @using Microsoft.AspNetCore.Components.Authorization
 @inject NavigationManager Navigation
 @inject Tools.AppBasePath BasePath
+@inject Poe.RegistrationState RegistrationState
 @inject AuthenticationStateProvider AuthenticationStateProvider
 
 <PageTitle>Backer - Backup Manager</PageTitle>
@@ -42,15 +43,18 @@
             
             <div class="auth-container">
                 <h2 class="auth-title">Get Started</h2>
-                <p class="auth-subtitle">Sign in to manage your backups or create a new account.</p>
+                <p class="auth-subtitle">@(_registrationEnabled ? "Sign in to manage your backups or create a new account." : "Sign in to manage your backups.")</p>
                 
                 <div class="auth-buttons">
                     <a href="@($"{BasePath.Value}/login")" class="btn btn-primary btn-lg w-100 mb-3">
                         Sign In
                     </a>
-                    <a href="@($"{BasePath.Value}/signup")" class="btn btn-outline-secondary btn-lg w-100">
-                        Create Account
-                    </a>
+                    @if (_registrationEnabled)
+                    {
+                        <a href="@($"{BasePath.Value}/signup")" class="btn btn-outline-secondary btn-lg w-100">
+                            Create Account
+                        </a>
+                    }
                 </div>
                 
                 <div class="auth-features">
@@ -77,6 +81,8 @@
 </AuthorizeView>
 
 @code {
+    private bool _registrationEnabled = false;
+
     protected override async Task OnInitializedAsync()
     {
         var authState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
@@ -84,5 +90,7 @@
         {
             Navigation.NavigateTo($"{BasePath.Value}/backer/", forceLoad: true);
         }
+
+        _registrationEnabled = await RegistrationState.IsEnabledAsync();
     }
 }

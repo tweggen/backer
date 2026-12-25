@@ -11,6 +11,7 @@
 @inject IIdentityApiService IdentityApiService
 @inject NavigationManager Navigation
 @inject Tools.AppBasePath BasePath
+@inject Poe.RegistrationState RegistrationState
 
 <PageTitle>Login - Backer</PageTitle>
 
@@ -44,9 +45,12 @@
             <button type="submit" class="btn btn-primary w-100">Sign In</button>
         </EditForm>
 
-        <div class="login-footer">
-            Don't have an account? <a href="@($"{BasePath.Value}/signup")">Register</a>
-        </div>
+        @if (_registrationEnabled)
+        {
+            <div class="login-footer">
+                Don't have an account? <a href="@($"{BasePath.Value}/signup")">Register</a>
+            </div>
+        }
     </div>
 </div>
 
@@ -55,6 +59,13 @@
 
     [SupplyParameterFromForm(FormName = "LoginForm")]
     private LoginModel loginModel { get; set; } = new();
+
+    private bool _registrationEnabled = false;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _registrationEnabled = await RegistrationState.IsEnabledAsync();
+    }
 
     private async Task HandleLogin()
     {

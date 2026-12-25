@@ -16,6 +16,14 @@ public interface IHannibalService
         int id,
         CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Deletes the calling user's own account with everything that belongs to
+    /// it. Any other user id is reported as not found.
+    /// </summary>
+    public Task DeleteUserAsync(
+        string userId,
+        CancellationToken cancellationToken);
+
     #endregion
     
     
