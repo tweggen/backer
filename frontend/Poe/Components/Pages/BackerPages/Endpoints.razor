@@ -28,7 +28,7 @@
                 <ul>
                     <li><em>For SMB/Network shares:</em> Include the <strong>share name</strong> followed by the folder path (e.g., <code>DATA/Documents</code> or <code>Backup/Photos/2024</code>)</li>
                     <li><em>For Cloud storage:</em> Folder path within your cloud drive (e.g., <code>Documents/Work</code>)</li>
-                    <li><em>For Local storage:</em> Folder path relative to the storage base path</li>
+                    <li><em>For Local storage:</em> Folder path relative to the storage base path, without a drive letter (e.g., <code>Documents/Work</code> in <code>D:/Data</code> is <code>D:/Data/Documents/Work</code>)</li>
                 </ul>
             </li>
         </ul>
@@ -73,6 +73,12 @@ else
                         <label>Comment</label>
                         <InputText class="form-control" @bind-Value="_editingEndpoint.Comment" placeholder="Optional notes"/>
                     </div>
+                    @if (!string.IsNullOrEmpty(_editError))
+                    {
+                        <div class="alert alert-danger" role="alert">
+                            @_editError
+                        </div>
+                    }
                     <div class="endpoint-card-edit-actions">
                         <button class="btn-cancel" @onclick="_onEditEndpointCancel">Cancel</button>
                         <button class="btn-save" @onclick="_onEditEndpointSubmit">Save</button>
@@ -196,6 +202,9 @@ else
     // field-naming error, e.g. a git endpoint path that is not owner/repo).
     private string? _createError;
 
+    // The same for a failed edit.
+    private string? _editError;
+
     private int _editingEndpointId { get; set; } = -1;
     private int _editingEndpointStorageId { get; set; } = -1;
 
@@ -250,7 +259,8 @@ else
         return _selectedStorage.Technology?.ToLowerInvariant() switch
         {
             "smb" => $"Format: ShareName/Path — e.g., 'DATA/Documents' connects to \\\\{_selectedStorage.Host}\\DATA\\Documents",
-            "local" => "Folder path relative to the storage base path",
+            "local" when _selectedStorage.Host == "" => "This storage has no base path: give the folder path from the root, without a drive letter",
+            "local" => $"Folder path relative to the storage base path {_selectedStorage.Host}",
             "onedrive" or "dropbox" or "googledrive" => "Folder path in your cloud drive (e.g., 'Backups/Daily')",
             "git" => "Format: owner/repo — e.g., 'myuser/myrepo' mirrors to/from that repository under this storage's Host. For a filesystem-root storage, use a relative directory instead.",
             _ => "Folder path within this storage"
@@ -317,6 +327,7 @@ else
 
     private async Task _onEdit(Hannibal.Models.Endpoint? ep)
     {
+        _editError = null;
         if (ep != null)
         {
             _editingEndpointId = ep.Id;
@@ -371,7 +382,16 @@ else
     {
         if (_editingEndpoint != null)
         {
-            await HigginsServiceClient.UpdateEndpointAsync(_editingEndpoint.Id, _editingEndpoint, CancellationToken.None);
+            try
+            {
+                await HigginsServiceClient.UpdateEndpointAsync(_editingEndpoint.Id, _editingEndpoint, CancellationToken.None);
+            }
+            catch (Exception e)
+            {
+                // Stay open and show the server's message.
+                _editError = e.Message;
+                return;
+            }
         }
 
         _editingEndpointId = -1;

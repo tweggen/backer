@@ -1,0 +1,107 @@
+using System.Text.RegularExpressions;
+
+namespace Hannibal.Models;
+
+/**
+ * Rules for a storage of the technology "local": its UriSchema is the name of
+ * the rclone remote, its Host the base path on the agent's computer. An empty
+ * base path means that the paths of its endpoints start at the root (of the
+ * current drive on Windows).
+ *
+ * The server does not know the system of the agent, so everything here is
+ * plain text logic that takes the paths of both.
+ */
+public static class LocalStorage
+{
+    public const string Technology = "local";
+
+    /**
+     * rclone's configNameRe (fs/fspath). Its \w is ASCII only, the one of .NET
+     * is not.
+     */
+    private static readonly Regex _namePattern = new(
+        @"^[0-9A-Za-z_\p{L}\p{N}.+@]+(?:[ -]+[0-9A-Za-z_\p{L}\p{N}.+@-]+)*\z", RegexOptions.Compiled);
+
+    private static readonly Regex _singleLetterPattern = new(@"^[A-Za-z]\z", RegexOptions.Compiled);
+
+    private static readonly Regex _drivePattern = new(@"^[A-Za-z]:([/\\]|\z)", RegexOptions.Compiled);
+
+    /** What is wrong with the name of a storage, or null. */
+    public static string? NameError(string name)
+    {
+        if (_singleLetterPattern.IsMatch(name))
+        {
+            return $"The storage name '{name}' must be longer than one letter: on Windows it would be taken for a drive.";
+        }
+
+        if (!_namePattern.IsMatch(name))
+        {
+            return $"The storage name '{name}' may only consist of letters, digits, '_', '.', '+', '@', '-' and spaces," +
+                   " and must not start with '-' or a space, or end with a space. A folder belongs in the base path.";
+        }
+
+        return null;
+    }
+
+    /** What is wrong with a base path, or null. */
+    public static string? BasePathError(string basePath)
+    {
+        if (basePath == "")
+        {
+            return null;
+        }
+
+        if (basePath[0] is not ('/' or '\\') && !_drivePattern.IsMatch(basePath))
+        {
+            return $"The base path '{basePath}' must be a complete path, such as D:/Data or /srv/data.";
+        }
+
+        return _hasParentSegment(basePath) ? $"The base path '{basePath}' must not contain '..'." : null;
+    }
+
+    /** What is wrong with the path of an endpoint below a base path, or null. */
+    public static string? EndpointPathError(string basePath, string path)
+    {
+        if (basePath == "")
+        {
+            return null;
+        }
+
+        if (_drivePattern.IsMatch(path.TrimStart('/', '\\')))
+        {
+            return $"Path '{path}' must not name a drive: it is relative to the base path '{basePath}' of the storage.";
+        }
+
+        return _hasParentSegment(path) ? $"Path '{path}' must not contain '..'." : null;
+    }
+
+    /**
+     * Where rclone finds the path of an endpoint. There must not be a slash in
+     * front of a drive letter: rclone then takes "D:" for the name of a folder.
+     *
+     * The agent is the last to see the paths, and checks them once more: the
+     * server neither checks what it imports nor the endpoints that a storage
+     * already has when it gets a base path.
+     */
+    public static string RCloneUri(Storage storage, string path)
+    {
+        if (storage.Host == "")
+        {
+            return $"{storage.UriSchema}:/{path}";
+        }
+
+        var error = NameError(storage.UriSchema)
+                    ?? BasePathError(storage.Host) ?? EndpointPathError(storage.Host, path);
+        if (error != null)
+        {
+            throw new ArgumentException(error);
+        }
+
+        // On Linux a backslash is part of a name.
+        var basePath = storage.Host[0] == '/' ? storage.Host : storage.Host.Replace('\\', '/');
+        return $"{storage.UriSchema}:{basePath.TrimEnd('/')}/{path.TrimStart('/')}";
+    }
+
+    private static bool _hasParentSegment(string path)
+        => path.Split('/', '\\').Any(segment => segment == "..");
+}

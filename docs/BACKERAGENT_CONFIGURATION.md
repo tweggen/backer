@@ -101,6 +101,13 @@ Separate from the .NET configuration system, `RCloneConfigManager` (`worker/Work
 - Thread-safe via lock
 - Atomic file writes (write to `.tmp`, then copy+delete)
 
+The name of a remote is the name of its storage (`UriSchema`). The agent addresses an endpoint as
+`{name}:/{path}`, or as `{name}:{base path}/{path}` in a local storage with a base path (`Host`), for
+example `mypc:D:/Data/Documents` (`LocalStorage.RCloneUri`). There is no slash in front of the drive
+letter, because rclone would take `D:` for a folder. A job fails if the base path is not one of the
+agent's system, such as `D:/Data` on Linux. Agents from before BAK-97 ignore the base path and start
+at the root, so update an agent before setting one.
+
 ## The rclone process
 
 The agent always starts its own rclone and stops it again when it stops. rclone listens on a free

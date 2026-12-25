@@ -740,7 +740,21 @@ public class RCloneService : BackgroundService
         Hannibal.Models.Endpoint endpoint,
         CancellationToken cancellationToken)
     {
-        string uri = $"{endpoint.Storage.UriSchema}:/{endpoint.Path}";
+        Storage storage = endpoint.Storage;
+        bool isLocal = storage.Technology == LocalStorage.Technology;
+        string uri = isLocal
+            ? LocalStorage.RCloneUri(storage, endpoint.Path)
+            : $"{storage.UriSchema}:/{endpoint.Path}";
+
+        /*
+         * On Linux, rclone takes "D:/x" for a folder below its working
+         * directory, and the job would seem to succeed.
+         */
+        if (isLocal && storage.Host != "" && !Path.IsPathRooted(storage.Host))
+        {
+            throw new ArgumentException($"The base path '{storage.Host}' of the storage '{storage.UriSchema}' is not one of this computer.");
+        }
+
         EndpointState es = new()
         {
             Endpoint = endpoint,
