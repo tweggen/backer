@@ -650,7 +650,7 @@ else
         try
         {
             await HannibalServiceClient.RunRuleAsync(ru.Id, CancellationToken.None);
-            _runMessage = "Started. The Jobs page shows the new job.";
+            _runMessage = "Requested. The job appears on the Jobs page, after any rule that is still writing to its source.";
         }
         catch (Exception e)
         {
