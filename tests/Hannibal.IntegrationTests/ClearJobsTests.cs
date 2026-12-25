@@ -56,7 +56,7 @@ public class ClearJobsTests : ApiIntegrationTestBase
 
     /// <summary>
     /// One rule per state of its latest job, each with one older job in every
-    /// finished state. No rule is due within a day.
+    /// finished state and one that still runs. No rule is due within a day.
     /// </summary>
     private async Task<(List<int> Finished, List<int> Kept)> _seedAsync(string? email)
     {
@@ -96,6 +96,8 @@ public class ClearJobsTests : ApiIntegrationTestBase
             {
                 Job.JobState.DoneFailure, Job.JobState.DoneSuccess, Job.JobState.DoneWithErrors, Job.JobState.Cancelled
             }.Select(jobOf));
+            // Unfinished, although it is not the latest.
+            kept.Add(jobOf(Job.JobState.Executing));
             var latestJob = jobOf(latest);
             kept.Add(latestJob);
             context.RuleStates.Add(new RuleState { Rule = rule, RecentJob = latestJob, ExpiredAfter = now });
