@@ -297,8 +297,8 @@ public class AccountAccessTests : ApiIntegrationTestBase
         context.Users.Where(u => u.Email == email).Select(u => u.Id).SingleOrDefaultAsync());
 
 
-    /// <summary>2 storages, 2 endpoints, 1 rule, 1 job, 1 rule state.</summary>
-    private const int _seededRows = 7;
+    /// <summary>2 storages, 2 endpoints, 1 rule, 1 job, 1 rule state, 1 OAuth state.</summary>
+    private const int _seededRows = 8;
 
     private Task _seedAsync(string? userId) => Api.WithContextAsync(async context =>
     {
@@ -319,6 +319,10 @@ public class AccountAccessTests : ApiIntegrationTestBase
             SourceEndpoint = sourceEndpoint, DestinationEndpoint = destinationEndpoint
         };
         context.RuleStates.Add(new RuleState { Rule = rule, RecentJob = job, ExpiredAfter = now });
+        context.OAuthStates.Add(new OAuthState
+        {
+            BackerUserId = userId, UserId = "cloud@example.com", Provider = "onedrive", ReturnUrl = "https://x"
+        });
         await context.SaveChangesAsync();
     });
 
@@ -328,5 +332,6 @@ public class AccountAccessTests : ApiIntegrationTestBase
         + await context.Endpoints.CountAsync(e => e.UserId == userId)
         + await context.Rules.CountAsync(r => r.UserId == userId)
         + await context.Jobs.CountAsync(j => j.UserId == userId)
-        + await context.RuleStates.CountAsync(rs => rs.Rule.UserId == userId));
+        + await context.RuleStates.CountAsync(rs => rs.Rule.UserId == userId)
+        + await context.OAuthStates.CountAsync(s => s.BackerUserId == userId));
 }

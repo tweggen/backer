@@ -1,6 +1,8 @@
 using Microsoft.AspNetCore.Http.Connections;
 using Microsoft.AspNetCore.SignalR.Client;
 using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using Hannibal;
 using Hannibal.Client.Configuration;
 using Hannibal.Data;
 using Microsoft.Extensions.DependencyInjection;
@@ -8,6 +10,7 @@ using TestSupport.Agent;
 using TestSupport.Api;
 using TestSupport.RClone;
 using WorkerGit.Configuration;
+using WorkerRClone.Configuration;
 using WorkerRClone.Models;
 
 namespace Backer.E2ETests;
@@ -43,12 +46,29 @@ public sealed class FullLoopHarness : IAsyncDisposable
     /// </summary>
     private const string ApiBaseUrl = "https://localhost/";
 
+    private const string HubUrl = ApiBaseUrl + "hannibal";
+
+    private sealed class InMemoryHubConnectionFactory(BackerApiFactory api) : HubConnectionFactory
+    {
+        public override HubConnection CreateConnection(string hubUrl, Func<Task<string?>> accessTokenProvider)
+            => new HubConnectionBuilder()
+                .WithUrl(hubUrl, options =>
+                {
+                    options.AccessTokenProvider = accessTokenProvider;
+                    options.HttpMessageHandlerFactory = _ => api.Server.CreateHandler();
+                    options.Transports = HttpTransportType.LongPolling;
+                })
+                .Build();
+    }
+
     private FullLoopHarness(BackerApiFactory api, AgentHostFactory agent, string userEmail)
     {
         Api = api;
         Agent = agent;
         UserEmail = userEmail;
     }
+
+    public const string Password = "Full-Loop-Password-1!";
 
     public BackerApiFactory Api { get; }
 
@@ -69,9 +89,13 @@ public sealed class FullLoopHarness : IAsyncDisposable
     /// "git" on PATH) - Gate D AC8's heartbeat test uses it to point
     /// <c>GitWorker:GitPath</c> at a stub that holds a job in flight well
     /// past the server's real 120s timeout.
+    /// Without <paramref name="accountIsEntered"/> the agent starts like a new
+    /// installation, until <see cref="EnterAccountAsync"/> is called.
     /// </summary>
     public static async Task<FullLoopHarness> StartAsync(
-        PostgresFixture fixture, Action<GitWorkerOptions>? configureGitWorkerOptions = null)
+        PostgresFixture fixture,
+        Action<GitWorkerOptions>? configureGitWorkerOptions = null,
+        bool accountIsEntered = true)
     {
         /*
          * SchedulerMode.Enabled is what makes a Rule turn into a Job; HubMode.Real
@@ -81,14 +105,13 @@ public sealed class FullLoopHarness : IAsyncDisposable
         var api = new BackerApiFactory(fixture, SchedulerMode.Enabled, HubMode.Real);
 
         var email = $"agent-{Guid.NewGuid():N}@example.invalid";
-        const string password = "Full-Loop-Password-1!";
 
         /*
          * Touching Services builds the host, which starts the scheduler. The
          * user has to exist before the agent's first login attempt.
          */
         _ = api.Services;
-        var token = await api.RegisterAndGetTokenAsync(email, password);
+        var token = await api.RegisterAndGetTokenAsync(email, Password);
 
         var agent = await AgentHostFactory.CreateAsync(new AgentHostOptions
         {
@@ -104,18 +127,12 @@ public sealed class FullLoopHarness : IAsyncDisposable
              * that requeues a job - a failed transfer, for instance - would take
              * two minutes to be picked up again.
              */
-            HannibalHubConnection = () => new HubConnectionBuilder()
-                .WithUrl($"{ApiBaseUrl}hannibal", options =>
-                {
-                    options.HttpMessageHandlerFactory = _ => api.Server.CreateHandler();
-                    options.Transports = HttpTransportType.LongPolling;
-                })
-                .Build(),
+            HubConnectionFactory = new InMemoryHubConnectionFactory(api),
 
             ConfigureRCloneOptions = options =>
             {
-                options.BackerUsername = email;
-                options.BackerPassword = password;
+                options.BackerUsername = accountIsEntered ? email : null;
+                options.BackerPassword = accountIsEntered ? Password : null;
             },
             ConfigureGitWorkerOptions = configureGitWorkerOptions,
             ConfigureServices = services =>
@@ -144,9 +161,38 @@ public sealed class FullLoopHarness : IAsyncDisposable
         harness.Client.DefaultRequestHeaders.Authorization =
             new AuthenticationHeaderValue("Bearer", token);
 
-        await agent.StartAgentAsync();
+        if (accountIsEntered)
+        {
+            await agent.StartAgentAsync();
+        }
+        else
+        {
+            _ = agent.Services;
+        }
 
         return harness;
+    }
+
+    /// <summary>Configures the account in the running agent, as YourBacker does.</summary>
+    /// <returns>What the agent wants the user to know.</returns>
+    public async Task<string> EnterAccountAsync(string email)
+    {
+        using var client = Agent.CreateClient();
+        var response = await client.PutAsJsonAsync("/config", new RCloneServiceOptions
+        {
+            BackerUsername = email, BackerPassword = Password, UrlSignalR = ApiBaseUrl
+        });
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadAsStringAsync();
+    }
+
+    /// <summary>A connection to the hub like the agent's, but the test's own.</summary>
+    public async Task<HubConnection> ConnectToHubAsync(string? token, Action<HubConnection> subscribe)
+    {
+        var connection = new InMemoryHubConnectionFactory(Api).CreateConnection(HubUrl, () => Task.FromResult(token));
+        subscribe(connection);
+        await connection.StartAsync();
+        return connection;
     }
 
     /// <summary>The state the agent's rclone service is in right now.</summary>

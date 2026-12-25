@@ -62,23 +62,24 @@ public partial class HannibalService
     {
         await _obtainUser();
 
-        rule.UserId = _currentUser.Id;
+        rule.Id = 0;
+        rule.UserId = _currentUser!.Id;
 
-        var sourceEndpoint = await _context.Endpoints.Include(e => e.Storage)
-            .FirstAsync(e => e.Id == rule.SourceEndpointId, cancellationToken);
+        var sourceEndpoint = await _endpointsOf(_currentUser.Id).Include(e => e.Storage)
+            .FirstOrDefaultAsync(e => e.Id == rule.SourceEndpointId, cancellationToken);
         if (null == sourceEndpoint)
         {
-            throw new KeyNotFoundException($"No source endpoint found for endpointid {sourceEndpoint.Id}");
+            throw new KeyNotFoundException($"No source endpoint found for endpointid {rule.SourceEndpointId}");
         }
 
         rule.SourceEndpoint = sourceEndpoint;
         rule.SourceEndpointId = sourceEndpoint.Id;
 
-        var destinationEndpoint = await _context.Endpoints.Include(e => e.Storage)
-            .FirstAsync(e => e.Id == rule.DestinationEndpointId, cancellationToken);
+        var destinationEndpoint = await _endpointsOf(_currentUser.Id).Include(e => e.Storage)
+            .FirstOrDefaultAsync(e => e.Id == rule.DestinationEndpointId, cancellationToken);
         if (null == destinationEndpoint)
         {
-            throw new KeyNotFoundException($"No destination endpoint found for endpointid {destinationEndpoint.Id}");
+            throw new KeyNotFoundException($"No destination endpoint found for endpointid {rule.DestinationEndpointId}");
         }
 
         rule.DestinationEndpoint = destinationEndpoint;
@@ -107,23 +108,21 @@ public partial class HannibalService
     {
         await _obtainUser();
         
-        var rule = await _context.Rules.FirstOrDefaultAsync(r => r.Id == id, cancellationToken);
+        var rule = await _rulesOf(_currentUser!.Id).FirstOrDefaultAsync(r => r.Id == id, cancellationToken);
 
         if (rule == null)
         {
             throw new KeyNotFoundException($"No rule found for id {id}");
         }
 
-        rule.UserId = _currentUser.Id;
-
-        var sourceEndpoint = await _context.Endpoints.Include(e => e.Storage).FirstOrDefaultAsync(
+        var sourceEndpoint = await _endpointsOf(_currentUser.Id).Include(e => e.Storage).FirstOrDefaultAsync(
             e => e.Id == updatedRule.SourceEndpointId, cancellationToken);
         if (null == sourceEndpoint)
         {
             throw new KeyNotFoundException($"No source endpoint found for endpointid {updatedRule.SourceEndpointId}");
         }
 
-        var destinationEndpoint = await _context.Endpoints.Include(e => e.Storage).FirstOrDefaultAsync(
+        var destinationEndpoint = await _endpointsOf(_currentUser.Id).Include(e => e.Storage).FirstOrDefaultAsync(
             e => e.Id == updatedRule.DestinationEndpointId, cancellationToken);
         if (null == destinationEndpoint)
         {
@@ -173,7 +172,7 @@ public partial class HannibalService
         /*
          * There might be a new job available right now.
          */
-        await _hannibalHub.Clients.All.SendAsync("NewJobAvailable");
+        await _hannibalHub.NotifyUserAsync(rule.UserId, "NewJobAvailable");
 
         return rule;
     }
@@ -183,7 +182,9 @@ public partial class HannibalService
         int id,
         CancellationToken cancellationToken)
     {
-        var rule = await _context.Rules.FirstAsync(e => e.Id == id, cancellationToken);
+        await _obtainUser();
+
+        var rule = await _rulesOf(_currentUser!.Id).FirstOrDefaultAsync(e => e.Id == id, cancellationToken);
         if (rule == null)
         {
             throw new KeyNotFoundException($"No rule found for id {id}");
@@ -205,7 +206,9 @@ public partial class HannibalService
     {
         _logger.LogInformation("Information requested about rule {ruleId}", ruleId);
 
-        var rule = await _context.Rules.FindAsync(ruleId);
+        await _obtainUser();
+
+        var rule = await _rulesOf(_currentUser!.Id).FirstOrDefaultAsync(r => r.Id == ruleId, cancellationToken);
         if (null == rule)
         {
             throw new KeyNotFoundException($"No rule found with id {ruleId}.");
@@ -220,7 +223,9 @@ public partial class HannibalService
     {
         _logger.LogInformation("Rule list requested");
 
-        var list = await _context.Rules.ToListAsync(cancellationToken);
+        await _obtainUser();
+
+        var list = await _rulesOf(_currentUser!.Id).ToListAsync(cancellationToken);
         return list;
     }
 
@@ -228,11 +233,9 @@ public partial class HannibalService
     public async Task FlushRulesAsync(
         CancellationToken cancellationToken)
     {
-        await _obtainUser(); // If you need user context
+        await _obtainUser();
     
-        var list = await _context.RuleStates
-            .Where(rs => rs.Rule.UserId == _currentUser!.Id)
-            .ToListAsync(cancellationToken);
+        var list = await _ruleStatesOf(_currentUser!.Id).ToListAsync(cancellationToken);
     
         foreach (var rs in list)
         {
@@ -241,7 +244,7 @@ public partial class HannibalService
     
         await _context.SaveChangesAsync(cancellationToken);
     
-        await _hannibalHub.Clients.All.SendAsync("RulesFlushed");
+        await _hannibalHub.NotifyUserAsync(_currentUser.Id, "RulesFlushed");
     }
 
 
@@ -255,8 +258,7 @@ public partial class HannibalService
     public async Task<IEnumerable<RuleStateDto>> GetRuleStatesAsync(CancellationToken cancellationToken)
     {
         await _obtainUser();
-        var states = await _context.RuleStates
-            .Where(rs => rs.Rule.UserId == _currentUser!.Id)
+        var states = await _ruleStatesOf(_currentUser!.Id)
             .Select(rs => new RuleStateDto
             {
                 RuleId = rs.RuleId,

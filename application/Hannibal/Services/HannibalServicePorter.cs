@@ -156,7 +156,7 @@ public partial class HannibalService
         };
 
         // Export Storages
-        var storagesQuery = _context.Storages.Where(s => s.UserId == _currentUser.Id);
+        var storagesQuery = _storagesOf(_currentUser!.Id);
         if (!includeInactive)
             storagesQuery = storagesQuery.Where(s => s.IsActive);
 
@@ -181,9 +181,9 @@ public partial class HannibalService
         }
 
         // Export Endpoints
-        var endpointsQuery = _context.Endpoints
+        var endpointsQuery = _endpointsOf(_currentUser.Id)
             .Include(e => e.Storage)
-            .Where(e => e.UserId == _currentUser.Id);
+            .AsQueryable();
         if (!includeInactive)
             endpointsQuery = endpointsQuery.Where(e => e.IsActive);
 
@@ -203,10 +203,9 @@ public partial class HannibalService
         }
 
         // Export Rules
-        var rulesQuery = _context.Rules
+        var rulesQuery = _rulesOf(_currentUser.Id)
             .Include(r => r.SourceEndpoint)
-            .Include(r => r.DestinationEndpoint)
-            .Where(r => r.UserId == _currentUser.Id);
+            .Include(r => r.DestinationEndpoint);
 
         var rules = await rulesQuery.ToListAsync(cancellationToken);
         foreach (var r in rules)
@@ -322,13 +321,13 @@ public partial class HannibalService
     private async Task DeleteAllUserDataAsync(CancellationToken cancellationToken)
     {
         // Delete in reverse dependency order: Rules -> Endpoints -> Storages
-        var rules = await _context.Rules.Where(r => r.UserId == _currentUser.Id).ToListAsync(cancellationToken);
+        var rules = await _rulesOf(_currentUser.Id).ToListAsync(cancellationToken);
         _context.Rules.RemoveRange(rules);
 
-        var endpoints = await _context.Endpoints.Where(e => e.UserId == _currentUser.Id).ToListAsync(cancellationToken);
+        var endpoints = await _endpointsOf(_currentUser.Id).ToListAsync(cancellationToken);
         _context.Endpoints.RemoveRange(endpoints);
 
-        var storages = await _context.Storages.Where(s => s.UserId == _currentUser.Id).ToListAsync(cancellationToken);
+        var storages = await _storagesOf(_currentUser!.Id).ToListAsync(cancellationToken);
         _context.Storages.RemoveRange(storages);
 
         await _context.SaveChangesAsync(cancellationToken);
@@ -353,8 +352,8 @@ public partial class HannibalService
                 continue;
             }
 
-            var existing = await _context.Storages
-                .FirstOrDefaultAsync(s => s.UserId == _currentUser.Id && s.UriSchema == exp.UriSchema, cancellationToken);
+            var existing = await _storagesOf(_currentUser.Id)
+                .FirstOrDefaultAsync(s => s.UriSchema == exp.UriSchema, cancellationToken);
 
             if (existing != null)
             {
@@ -443,8 +442,8 @@ public partial class HannibalService
             if (!storageIdMap.TryGetValue(exp.StorageRef, out var storageId))
             {
                 // Try to find existing storage by UriSchema
-                var existingStorage = await _context.Storages
-                    .FirstOrDefaultAsync(s => s.UserId == _currentUser.Id && s.UriSchema == exp.StorageRef, cancellationToken);
+                var existingStorage = await _storagesOf(_currentUser.Id)
+                    .FirstOrDefaultAsync(s => s.UriSchema == exp.StorageRef, cancellationToken);
                 
                 if (existingStorage != null)
                 {
@@ -457,8 +456,8 @@ public partial class HannibalService
                 }
             }
 
-            var existing = await _context.Endpoints
-                .FirstOrDefaultAsync(e => e.UserId == _currentUser.Id && e.Name == exp.Name, cancellationToken);
+            var existing = await _endpointsOf(_currentUser.Id)
+                .FirstOrDefaultAsync(e => e.Name == exp.Name, cancellationToken);
 
             if (existing != null)
             {
@@ -549,8 +548,8 @@ public partial class HannibalService
             TimeSpan.TryParse(exp.MaxTimeAfterSourceModification, out var maxTimeAfterMod);
             TimeSpan.TryParse(exp.DailyTriggerTime, out var dailyTrigger);
 
-            var existing = await _context.Rules
-                .FirstOrDefaultAsync(r => r.UserId == _currentUser.Id && r.Name == exp.Name, cancellationToken);
+            var existing = await _rulesOf(_currentUser.Id)
+                .FirstOrDefaultAsync(r => r.Name == exp.Name, cancellationToken);
 
             if (existing != null)
             {
@@ -610,8 +609,8 @@ public partial class HannibalService
             return id;
 
         // Try to find existing endpoint by name
-        var existing = await _context.Endpoints
-            .FirstOrDefaultAsync(e => e.UserId == _currentUser.Id && e.Name == endpointRef, cancellationToken);
+        var existing = await _endpointsOf(_currentUser.Id)
+            .FirstOrDefaultAsync(e => e.Name == endpointRef, cancellationToken);
 
         return existing?.Id;
     }

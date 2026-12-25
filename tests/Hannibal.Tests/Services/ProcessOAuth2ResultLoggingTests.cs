@@ -43,6 +43,7 @@ public class ProcessOAuth2ResultLoggingTests
 
         var stateEntry = new OAuthState
         {
+            BackerUserId = "backer-user",
             UserId = "timo@example.com",
             Provider = "onedrive",
             ReturnUrl = "https://backer.example.com/storages"
@@ -88,6 +89,7 @@ public class ProcessOAuth2ResultLoggingTests
         var transport = new StubOAuth2Transport();
         var harness = new Harness(transport, new OAuthState
         {
+            BackerUserId = "backer-user",
             UserId = "timo@example.com",
             Provider = "onedrive",
             ReturnUrl = "https://backer.example.com/storages"

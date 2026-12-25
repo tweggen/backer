@@ -14,10 +14,11 @@ public class OAuthStateService : IOAuthStateService
         _db = db;
     }
 
-    public async Task<Guid> CreateAsync(string userId, string provider, string returnUrl, CancellationToken ct)
+    public async Task<Guid> CreateAsync(string backerUserId, string userId, string provider, string returnUrl, CancellationToken ct)
     {
         var state = new OAuthState
         {
+            BackerUserId = backerUserId,
             UserId = userId,
             Provider = provider,
             ReturnUrl = returnUrl

@@ -1,7 +1,8 @@
 # Make Backer safe for a second user
 
-Status: **approved by the owner on 2026-12-25, with D1 to D5 as recommended.** Nothing is implemented
-yet. Reviewed independently in three rounds, GREEN on 2026-12-25.
+Status: **approved by the owner on 2026-12-25, with D1 to D5 as recommended.** Reviewed
+independently in three rounds, GREEN on 2026-12-25. Step 1 is merged (PR #23), Step 2 is implemented
+(BAK-87). Open: Step 3 (BAK-88) and Step 4.
 Tickets: BAK-73, BAK-74, BAK-87, BAK-88. Written against `origin/main` at `5316d73`.
 
 All findings come from reading the code. None was tried against the live server or an installed agent.
@@ -90,16 +91,22 @@ One PR per step, in this order. Step 1 is small and closes what anyone on the in
   route that returns only this flag. The other Identity routes stay as they are.
 
 Gates:
-- [ ] 1.1 The Api does not start with a missing, short or old key, and the message names the setting.
-- [ ] 1.2 A token signed with the old key gets 401 (integration test).
-- [ ] 1.3 No signing key is left in a tracked file, apart from the test host's own. The old one is
+- [x] 1.1 The Api does not start with a missing, short or old key, and the message names the setting.
+      *`AccountAccessTests`, and a real Api process.*
+- [x] 1.2 A token signed with the old key gets 401 (integration test).
+      *`AccountAccessTests`.*
+- [x] 1.3 No signing key is left in a tracked file, apart from the test host's own. The old one is
       also in `docs/AUTHENTICATION.md`.
-- [ ] 1.4 Deletion: no token 401; another user's id 404 and nothing deleted; own id removes the
+- [x] 1.4 Deletion: no token 401; another user's id 404 and nothing deleted; own id removes the
       account and all its data and leaves a second user's data alone. Deleting jobs without a
       token: 401.
-- [ ] 1.5 Deleting an account from the Poe account page works (checked by hand on the dev stack).
-- [ ] 1.6 Registration answers 404 by default and works when enabled.
-- [ ] 1.7 An agent that holds a token signed with the old key logs in again by itself.
+      *`AccountAccessTests`.*
+- [x] 1.5 Deleting an account from the Poe account page works (checked by hand on the dev stack).
+      *Headless browser, throwaway database.*
+- [x] 1.6 Registration answers 404 by default and works when enabled.
+      *`AccountAccessTests`.*
+- [x] 1.7 An agent that holds a token signed with the old key logs in again by itself.
+      *Tested on the token handler, not on an installed agent.*
 
 ### Step 2 — Separate the users (BAK-87)
 
@@ -126,31 +133,46 @@ Gates:
   a `${...}` placeholder is skipped, so that a missing setting cannot overwrite working secrets.
 - **Hub, stage 1 (D3).** Events go only to the user they concern. For connections without a token
   the server still sends the bare events to an anonymous group, so installed agents keep working.
-  New agents connect only after a successful login, reconnect when the account changes, and send
-  their token only when the hub has the same origin as the configured API address. The three example
-  methods in `HannibalHub` are deleted.
+  New agents connect only after a successful login, and to the configured API address, so the token
+  goes nowhere else. The three example methods in `HannibalHub` are deleted.
+- **One account until the restart.** The first account that logs in is used until the agent is
+  restarted; saving another one says so. This replaces "reconnect when the account changes", found
+  unsafe in the review: rclone goes on running with the previous account's storages, so the new
+  account's jobs could write into the wrong cloud. Agents built before this still have that problem.
+  Gate 3.7 covers the change across a restart.
 - **`GET /users/-1`** returns only id, user name and email.
 
 Gates:
-- [ ] 2.1 A test with two users covers every storage, endpoint, rule, job, rule-state and
+- [x] 2.1 A test with two users covers every storage, endpoint, rule, job, rule-state and
       configuration route: list, read, change, delete, and reference by id.
-- [ ] 2.2 A test lists all mapped routes and fails for a route that is neither covered by 2.1 nor on
+      *`UserIsolationTests`.*
+- [x] 2.2 A test lists all mapped routes and fails for a route that is neither covered by 2.1 nor on
       a short list of public routes with reasons. A new route cannot be forgotten.
-- [ ] 2.3 An agent logged in as user B receives only B's storages (end-to-end test).
-- [ ] 2.4 Two users with the same provider and email: each callback changes only its own storage.
+      *`UserIsolationTests`.*
+- [x] 2.3 An agent logged in as user B receives only B's storages (end-to-end test).
+      *`TwoUsersTests`.*
+- [x] 2.4 Two users with the same provider and email: each callback changes only its own storage.
       A callback sent with another user's token is rejected and stores nothing.
-- [ ] 2.5 The scheduler creates jobs for both users, each with the right owner.
-- [ ] 2.6 A valid token of a deleted user gets 401 on every protected route.
-- [ ] 2.7 User B's authenticated connection does not receive user A's events. A connection without a
+      *`OAuth2UserIsolationTests`.*
+- [x] 2.5 The scheduler creates jobs for both users, each with the right owner.
+      *`TwoUsersTests`.*
+- [x] 2.6 A valid token of a deleted user gets 401 on every protected route.
+      *`UserIsolationTests`.*
+- [x] 2.7 User B's authenticated connection does not receive user A's events. A connection without a
       token still receives the events installed agents rely on. A freshly installed agent is
       authenticated on the hub as soon as its account has been entered.
-- [ ] 2.8 An agent built from tag `V1_2_Butterfly` logs in, gets a job and reports it against the new
+      *`TwoUsersTests`.*
+- [x] 2.8 An agent built from tag `V1_2_Butterfly` logs in, gets a job and reports it against the new
       Api, on a local database with test data.
-- [ ] 2.9 After a changed client secret and a restart, a storage connected earlier is served with the
+      *By hand on Linux with a stand-in for rclone: the job was reported 3 s after its rule was created.*
+- [x] 2.9 After a changed client secret and a restart, a storage connected earlier is served with the
       new secret, also inside a job; an old agent writing the storage back does not undo it.
       A missing or placeholder secret changes nothing.
-- [ ] 2.10 Deleting an account also deletes the OAuth states its user started.
-- [ ] 2.11 The migration runs on a copy of a database with the current schema; the snapshot test passes.
+      *`OAuth2UserIsolationTests`.*
+- [x] 2.10 Deleting an account also deletes the OAuth states its user started.
+      *`AccountAccessTests`.*
+- [x] 2.11 The migration runs on a copy of a database with the current schema; the snapshot test passes.
+      *`StartupMigratorTests`, `MigrationsCoverModelTests`.*
 
 ### Step 3 — Harden the agent (BAK-88)
 
@@ -184,8 +206,8 @@ Gates:
 - [ ] 3.5 On Windows, a standard user cannot read the config folder after a new installation and
       after an update, nor the log folder; the service still starts, logs and saves its configuration.
 - [ ] 3.6 The login from the public repository is refused by a running agent's rclone.
-- [ ] 3.7 After the agent switches to another account, the rclone configuration holds only that
-      account's storages.
+- [ ] 3.7 After the agent switches to another account (which takes a restart, see Step 2), the rclone
+      configuration holds only that account's storages.
 - [ ] 3.8 An agent without built-in secrets refreshes OneDrive and Dropbox tokens with the stored ones.
 - [ ] 3.9 A leftover rclone process on 5572 neither blocks the agent nor receives its login.
 
@@ -249,8 +271,8 @@ exposed: reconnect the cloud accounts and change the passwords. This plan cannot
 
 - BAK-75 (expired tokens), the server half of BAK-76 (HTTP logging), BAK-86 (hardcoded email
   address), CI.
-- To be filed once this plan is approved: stage 2 (D3), which requires a login on the hub and on the
-  OAuth2 callback; and D5, the replacement of the client secrets, which the owner does at the
+- Stage 2 of D3 (BAK-89), which requires a login on the hub and on the OAuth2 callback; and D5
+  (BAK-90), the replacement of the client secrets, which the owner does at the
   providers. That ticket first checks whether each provider allows two valid secrets at once. If one
   does not, its storages stop refreshing until the new secret is on the server and agents restarted.
 - Encrypting stored credentials in the database.

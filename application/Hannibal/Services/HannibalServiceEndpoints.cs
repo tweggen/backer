@@ -46,9 +46,11 @@ public partial class HannibalService
     {
         await _obtainUser();
 
-        endpoint.UserId = _currentUser.Id;
+        endpoint.Id = 0;
+        endpoint.UserId = _currentUser!.Id;
 
-        var storage = await _context.Storages.FirstAsync(s => s.Id == endpoint.StorageId, cancellationToken);
+        var storage = await _storagesOf(_currentUser.Id)
+            .FirstOrDefaultAsync(s => s.Id == endpoint.StorageId, cancellationToken);
         if (null == storage)
         {
             throw new KeyNotFoundException($"No storage found for storageid {endpoint.StorageId}");
@@ -67,7 +69,10 @@ public partial class HannibalService
         string name,
         CancellationToken cancellationToken)
     {
-        Endpoint? endpoint = await _context.Endpoints.FirstOrDefaultAsync(e => e.Name == name, cancellationToken);
+        await _obtainUser();
+
+        Endpoint? endpoint = await _endpointsOf(_currentUser!.Id)
+            .FirstOrDefaultAsync(e => e.Name == name, cancellationToken);
         if (null == endpoint)
         {
             throw new KeyNotFoundException($"No endpoint found for name {name}");
@@ -80,7 +85,9 @@ public partial class HannibalService
     public async Task<IEnumerable<Endpoint>> GetEndpointsAsync(
         CancellationToken cancellationToken)
     {
-        var listEndpoints = await _context.Endpoints
+        await _obtainUser();
+
+        var listEndpoints = await _endpointsOf(_currentUser!.Id)
             .OrderBy(e => e.Name)
             .ToListAsync(cancellationToken);
 
@@ -92,7 +99,10 @@ public partial class HannibalService
         int id,
         CancellationToken cancellationToken)
     {
-        var endpoint = await _context.Endpoints.FirstOrDefaultAsync(e => e.Id == id, cancellationToken);
+        await _obtainUser();
+
+        var endpoint = await _endpointsOf(_currentUser!.Id)
+            .FirstOrDefaultAsync(e => e.Id == id, cancellationToken);
         if (endpoint == null)
         {
             throw new KeyNotFoundException($"No endpoint found for id {id}");
@@ -108,7 +118,9 @@ public partial class HannibalService
         Endpoint updatedEndpoint,
         CancellationToken cancellationToken)
     {
-        var endpoint = await _context.Endpoints
+        await _obtainUser();
+
+        var endpoint = await _endpointsOf(_currentUser!.Id)
             .Include(e => e.Storage)
             .FirstOrDefaultAsync(e => e.Id == id, cancellationToken);
             
@@ -126,7 +138,8 @@ public partial class HannibalService
         // Verify the new storage exists if it's being changed
         if (updatedEndpoint.StorageId != endpoint.StorageId)
         {
-            var storage = await _context.Storages.FirstOrDefaultAsync(s => s.Id == updatedEndpoint.StorageId, cancellationToken);
+            var storage = await _storagesOf(_currentUser.Id)
+                .FirstOrDefaultAsync(s => s.Id == updatedEndpoint.StorageId, cancellationToken);
             if (storage == null)
             {
                 throw new KeyNotFoundException($"No storage found for storageid {updatedEndpoint.StorageId}");

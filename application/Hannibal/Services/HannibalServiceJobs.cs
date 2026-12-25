@@ -12,7 +12,9 @@ public partial class HannibalService
     {
         _logger.LogInformation("Information requested about job {jobId}", jobId);
 
-        var job = await _context.Jobs.FindAsync(jobId);
+        await _obtainUser();
+
+        var job = await _jobsOf(_currentUser!.Id).FirstOrDefaultAsync(j => j.Id == jobId, cancellationToken);
         if (null == job)
         {
             throw new KeyNotFoundException($"No job found with id {jobId}.");
@@ -27,7 +29,9 @@ public partial class HannibalService
     {
         _logger.LogInformation("Job list requested");
 
-        var list = await _context.Jobs
+        await _obtainUser();
+
+        var list = await _jobsOf(_currentUser!.Id)
             .OrderByDescending(j => j.Id)
             .ToListAsync(cancellationToken);
         return list;
@@ -40,8 +44,7 @@ public partial class HannibalService
         _logger.LogInformation("Delete jobs requested.");
         await _obtainUser();
 
-        var jobsToDelete = await _context.Jobs
-            .Where(j => j.UserId == _currentUser!.Id)
+        var jobsToDelete = await _jobsOf(_currentUser!.Id)
             .Include(j => j.FromRule)
             .ToListAsync(cancellationToken);
 
@@ -71,8 +74,7 @@ public partial class HannibalService
         _logger.LogInformation("Update all jobs operation to {operation} requested.", operation);
         await _obtainUser();
 
-        var jobsToUpdate = await _context.Jobs
-            .Where(j => j.UserId == _currentUser!.Id)
+        var jobsToUpdate = await _jobsOf(_currentUser!.Id)
             .ToListAsync(cancellationToken);
 
         foreach (var job in jobsToUpdate)
@@ -125,8 +127,8 @@ public partial class HannibalService
         // var user = await _context.Users.FirstAsync(u => u.Username == acquireParams.Username, cancellationToken); 
         _logger.LogInformation("new job requested by for client with capas {capabilities}", acquireParams.Capabilities);
 
-        var listPossibleJobs = await _context.Jobs
-            .Where(j => j.State == Job.JobState.Ready && j.Owner == "" && j.UserId == _currentUser.Id)
+        var listPossibleJobs = await _jobsOf(_currentUser!.Id)
+            .Where(j => j.State == Job.JobState.Ready && j.Owner == "")
             .Include(j => j.SourceEndpoint)
             .Include(j => j.DestinationEndpoint)
             // Gate E slice 2 (plan-git-repo-storage.md): the git engine needs
@@ -191,7 +193,7 @@ public partial class HannibalService
             // whichever request's UPDATE commits first flips Owner/State away
             // from the WHERE clause's Ready/"" match, so the loser's UPDATE
             // matches zero rows instead of silently overwriting the winner.
-            var claimed = await _context.Jobs
+            var claimed = await _jobsOf(_currentUser.Id)
                 .Where(j => j.Id == candidate.Id && j.State == Job.JobState.Ready && j.Owner == "")
                 .ExecuteUpdateAsync(s => s
                     .SetProperty(j => j.Owner, acquireParams.Owner)
@@ -222,7 +224,8 @@ public partial class HannibalService
         {
             _logger.LogInformation("owner {owner} acquired job {jobId}.", acquireParams.Owner, job.Id);
 
-            await _hannibalHub.Clients.All.SendAsync("JobUpdated", job.Id, job.State.ToString());
+            await _hannibalHub.NotifyUserAsync(
+                job.UserId, "JobUpdated", job.Id, job.State.ToString());
 
             return job;
         }
@@ -249,8 +252,8 @@ public partial class HannibalService
         var now = DateTime.UtcNow;
         var timeout = TimeSpan.FromSeconds(120);
 
-        var myOngoingJobs = await _context.Jobs
-            .Where(j =>(j.UserId == userId)&& (j.State == Job.JobState.Executing))
+        var myOngoingJobs = await _jobsOf(userId)
+            .Where(j => j.State == Job.JobState.Executing)
             .Include(j => j.SourceEndpoint)
             .Include(j => j.DestinationEndpoint)
             .ToListAsync();
@@ -386,7 +389,9 @@ public partial class HannibalService
         int? ruleId = null;
         Job.JobState? finalState = null;
         
-        var job = await _context.Jobs
+        await _obtainUser();
+
+        var job = await _jobsOf(_currentUser!.Id)
             .Include(j => j.FromRule)
             .FirstOrDefaultAsync(
                 j => j.State == Job.JobState.Executing && j.Id == jobStatus.JobId, cancellationToken);
@@ -462,7 +467,8 @@ public partial class HannibalService
             
             await _context.SaveChangesAsync(cancellationToken);
 
-            await _hannibalHub.Clients.All.SendAsync("JobUpdated", job.Id, job.State.ToString());
+            await _hannibalHub.NotifyUserAsync(
+                job.UserId, "JobUpdated", job.Id, job.State.ToString());
 
             result = 0;
         }
@@ -481,9 +487,9 @@ public partial class HannibalService
         if (hasFinished)
         {
             /*
-             * Inform all workers there might be a new job available right now.
+             * Inform the user's workers there might be a new job available right now.
              */
-            await _hannibalHub.Clients.All.SendAsync("NewJobAvailable");
+            await _hannibalHub.NotifyUserAsync(_currentUser.Id, "NewJobAvailable");
             
             // Notify scheduler about job completion so it can reschedule the rule
             if (ruleId.HasValue && finalState.HasValue)

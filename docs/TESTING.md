@@ -11,9 +11,9 @@ hosted agent, full loop) is documented in `docs/roadmap/planned/plan-e2e-test-ha
 | `tests/WorkerRClone.Tests` | 63 + 1 opt-in | nothing — pure unit (the opt-in one needs a live OneDrive account) |
 | `tests/Tools.Tests` | 9 | nothing — pure unit |
 | `tests/WorkerGit.Tests` | 30 | nothing — pure unit (1 fails and 1 skips on Linux, see below) |
-| `tests/Hannibal.IntegrationTests` | 91 | a local PostgreSQL (skips cleanly without one) |
-| `tests/BackerAgent.IntegrationTests` | 22 | nothing — hosts the agent against an in-process rclone stub (3 fail on Linux, see below) |
-| `tests/Backer.E2ETests` | 7 | a local PostgreSQL (skips cleanly without one; 1 fails on Linux, see below) |
+| `tests/Hannibal.IntegrationTests` | 136 | a local PostgreSQL (skips cleanly without one) |
+| `tests/BackerAgent.IntegrationTests` | 27 | nothing — hosts the agent against an in-process rclone stub (3 fail on Linux, see below) |
+| `tests/Backer.E2ETests` | 9 | a local PostgreSQL (skips cleanly without one; 1 fails on Linux, see below) |
 
 ```bash
 # one project — the only shape `dotnet test` accepts. More than one path and it
@@ -46,7 +46,7 @@ Seven failures are expected on Linux and are not yours, from two causes:
   them burns its full 30 s timeout first, so these three suites take minutes on
   Linux.
 
-Counts in the table above were measured on Linux on 2026-12-24 with a local
+Counts in the table above were measured on Linux on 2026-12-25 with a local
 PostgreSQL reachable.
 
 **No test touches live backup data, starts rclone, or writes to a cloud
@@ -115,7 +115,7 @@ The strategy and its history are in `docs/roadmap/done/plan-db-migration-strateg
 The rules it established:
 
 - **Every schema change ships as a migration in the same PR:**
-  `dotnet ef migrations add <Name> --project application/Hannibal/`.
+  `dotnet ef migrations add <Name> --project application/Hannibal/ --startup-project Api/`.
   Enforced by `MigrationsCoverModelTests.EveryModelChangeHasAMigration`
   (`tests/Hannibal.Tests/`), which needs no database and fails the suite
   whenever the model has drifted from the migration snapshot.

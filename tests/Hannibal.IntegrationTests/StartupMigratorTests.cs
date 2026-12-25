@@ -52,6 +52,38 @@ public class StartupMigratorTests
         }
     }
 
+    /// <summary>
+    /// The update every existing installation goes through: a database in the
+    /// previous schema that already holds rows.
+    /// </summary>
+    [SkippableFact]
+    public async Task AnExistingDatabase_KeepsItsOAuthStatesWithoutAUser()
+    {
+        _fixture.SkipIfUnavailable();
+        var databaseName = _uniqueDatabaseName();
+
+        try
+        {
+            await using var context = _contextFor(databaseName);
+            await context.Database.MigrateAsync("20260821175101_AddGitRuleSafetyOverrides");
+            await context.Database.ExecuteSqlRawAsync(
+                """
+                INSERT INTO oauth_state ("Id", "UserId", "Provider", "ReturnUrl", "CreatedAt", "Used")
+                VALUES (gen_random_uuid(), 'cloud@example.com', 'onedrive', 'https://x', now(), false)
+                """);
+
+            await StartupMigrator.MigrateAsync(context, NullLogger.Instance);
+
+            var state = await context.OAuthStates.SingleAsync();
+            state.UserId.Should().Be("cloud@example.com");
+            state.BackerUserId.Should().BeNull();
+        }
+        finally
+        {
+            await _dropDatabaseAsync(databaseName);
+        }
+    }
+
     [SkippableFact]
     public async Task ADatabaseWithoutMigrationHistory_FailsWithTheRunbookError()
     {

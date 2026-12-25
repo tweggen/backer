@@ -130,6 +130,7 @@ public partial class ConfigWindow : Window
     private enum SaveResult
     {
         Success,
+        RestartRequired,
         ServerError,
         Timeout,
         ServiceNotRunning
@@ -148,6 +149,14 @@ public partial class ConfigWindow : Window
             
             if (response.IsSuccessStatusCode)
             {
+                // Saved, but the agent keeps its previous account until a restart.
+                var notice = (await response.Content.ReadAsStringAsync()).Trim('"');
+                if (notice.Length > 0)
+                {
+                    SetError(EmailErrorText, notice);
+                    return SaveResult.RestartRequired;
+                }
+
                 return SaveResult.Success;
             }
             
@@ -216,7 +225,7 @@ public partial class ConfigWindow : Window
                 case SaveResult.ServiceNotRunning:
                     SetError(CloudUrlErrorText, "Internal error: BackerAgent service not reachable.");
                     break;
-                // ServerError already sets its own error message
+                // ServerError and RestartRequired already set their own message
             }
         }
         finally
@@ -255,7 +264,7 @@ public partial class ConfigWindow : Window
                 case SaveResult.ServiceNotRunning:
                     SetError(CloudUrlErrorText, "Internal error: BackerAgent service not reachable.");
                     break;
-                // ServerError already sets its own error message
+                // ServerError and RestartRequired already set their own message
             }
         }
         finally

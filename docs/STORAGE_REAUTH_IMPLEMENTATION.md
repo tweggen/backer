@@ -23,7 +23,7 @@ Backend: UpdateStorageAsync()
     ↓
 Tokens changed? 
     ├─ No  → Return (no broadcast)
-    └─ Yes → SignalR.Broadcast("StorageReauthenticated", uriSchema)
+    └─ Yes → SignalR event "StorageReauthenticated" (uriSchema), to the storage's owner
                ↓
            Worker receives event
                ↓
@@ -174,10 +174,8 @@ public async Task<Storage> UpdateStorageAsync(
     if (tokensChanged)
     {
         _logger.LogInformation($"Storage {storage.UriSchema} tokens updated, notifying agents");
-        await _hannibalHub.Clients.All.SendAsync(
-            "StorageReauthenticated", 
-            storage.UriSchema, 
-            cancellationToken);
+        await _hannibalHub.NotifyUserAsync(
+            userId, "StorageReauthenticated", storage.UriSchema);
     }
     
     return storage;

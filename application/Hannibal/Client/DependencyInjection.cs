@@ -38,9 +38,6 @@ public static class DependencyInjection
         this IServiceCollection services,
         IConfiguration configuration)
     {
-        // services.AddHostedService<BackofficeService>();
-
-
         /*
          * Production clock for RuleScheduler. TryAdd so a test host that has
          * already registered its own TimeProvider (e.g. a FakeTimeProvider)
