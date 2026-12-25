@@ -29,7 +29,21 @@ public static class LocalStorage
 
     private static readonly Regex _drivePattern = new(@"^[A-Za-z]:([/\\]|\z)", RegexOptions.Compiled);
 
+    // A drive, or a share such as \\server\share.
+    private static readonly Regex _windowsBasePathPattern = new(
+        @"^([A-Za-z]:([/\\]|\z)|[/\\]{2}[^/\\])", RegexOptions.Compiled);
+
+    private static readonly Regex _linuxBasePathPattern = new(@"^/(?![/\\])", RegexOptions.Compiled);
+
     public static bool HasBasePath(Storage storage) => storage.Technology == Technology && storage.Host != "";
+
+    /**
+     * Whether a valid base path is one of Windows, otherwise it is one of Linux.
+     * rclone does not refuse a path of the other system but takes it for another
+     * folder: "D:/x" on Linux for one below its working directory, "/srv/x" on
+     * Windows for one on the current drive.
+     */
+    public static bool IsWindowsBasePath(string basePath) => _windowsBasePathPattern.IsMatch(basePath);
 
     /** What is wrong with the name of a storage, or null. */
     public static string? NameError(string name)
@@ -56,14 +70,14 @@ public static class LocalStorage
             return null;
         }
 
-        if (basePath[0] is not ('/' or '\\') && !_drivePattern.IsMatch(basePath))
+        if (!IsWindowsBasePath(basePath) && !_linuxBasePathPattern.IsMatch(basePath))
         {
             return $"The base path '{basePath}' must be a complete path, such as D:/Data or /srv/data.";
         }
 
         // Windows ignores these at the end of a name, rclone does not and would use another folder.
         if (basePath.EndsWith(' ')
-            || basePath[0] != '/' && _segments(basePath).Any(s => s.EndsWith(' ') || s.EndsWith('.') && s != ".."))
+            || IsWindowsBasePath(basePath) && _segments(basePath).Any(s => s.EndsWith(' ') || s.EndsWith('.') && s != ".."))
         {
             return $"No folder in the base path '{basePath}' must end with a space or a dot.";
         }
@@ -111,7 +125,7 @@ public static class LocalStorage
         }
 
         // On Linux a backslash is part of a name.
-        var basePath = storage.Host[0] == '/' ? storage.Host : storage.Host.Replace('\\', '/');
+        var basePath = IsWindowsBasePath(storage.Host) ? storage.Host.Replace('\\', '/') : storage.Host;
         return $"{storage.UriSchema}:{basePath.TrimEnd('/')}/{path.TrimStart('/')}";
     }
 

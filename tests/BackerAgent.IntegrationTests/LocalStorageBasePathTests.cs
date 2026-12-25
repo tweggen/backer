@@ -16,7 +16,9 @@ public class LocalStorageBasePathTests
     [Theory]
     [InlineData("D:/Data", true)]
     [InlineData("D:", true)]
+    [InlineData("//server/share", true)]
     [InlineData("/srv/data", false)]
+    [InlineData("/", false)]
     public async Task ABasePath_IsUsedOnlyOnTheSystemItIsFor(string basePath, bool isForWindows)
     {
         using var agent = await AgentHostFactory.CreateAsync();
@@ -29,7 +31,7 @@ public class LocalStorageBasePathTests
 
         if (OperatingSystem.IsWindows() == isForWindows)
         {
-            (await create()).Uri.Should().Be($"mypc:{basePath}/Documents");
+            (await create()).Uri.Should().Be($"mypc:{basePath.TrimEnd('/')}/Documents");
         }
         else
         {

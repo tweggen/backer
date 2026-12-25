@@ -102,7 +102,7 @@ public partial class HannibalService
         {
             // The endpoints would suddenly start at the root, where a Sync could empty a whole drive.
             throw new ArgumentException(
-                "The base path cannot be removed. If the paths shall start at the root, enter / or, on Windows, C:/.");
+                "The base path cannot be removed. If the paths shall start at the root, enter / on Linux or C:/ on Windows.");
         }
 
         _throwOnError(LocalStorage.NameError(storage.UriSchema));

@@ -92,7 +92,7 @@ else
                         <div class="form-group">
                             <label>Base Path</label>
                             <InputText class="form-control" @bind-Value="_editingStorage.Host" placeholder="D:/Data or /srv/data"/>
-                            <small class="form-text text-muted">The paths of all endpoints of this storage are relative to it. If it is empty, they start at the root (on Windows, normally that of drive C:). An agent that is too old for base paths gets no jobs of a storage with one: update the agent first.</small>
+                            <small class="form-text text-muted">The paths of all endpoints of this storage are relative to it. If it is empty, they start at the root (on Windows, normally that of drive C:). Once set, it can be changed but not removed. An agent that is too old for base paths gets no jobs of a storage with one: update the agent first.</small>
                         </div>
                     }
                     else

@@ -23,6 +23,7 @@ public class LocalStorageTests
     [InlineData(@"C:\Users\Jörg Müller", "Eigene Dateien/Übung", "mypc:C:/Users/Jörg Müller/Eigene Dateien/Übung")]
     [InlineData(@"\\server\share", "Documents", "mypc://server/share/Documents")]
     // Linux
+    [InlineData(@"//server\share\", "Documents", "mypc://server/share/Documents")]
     [InlineData("/srv/x", "Documents", "mypc:/srv/x/Documents")]
     [InlineData("/srv/x//", "/Documents/", "mypc:/srv/x/Documents/")]
     [InlineData("/", "srv/x", "mypc:/srv/x")]
@@ -40,6 +41,11 @@ public class LocalStorageTests
     [InlineData("D:data", "Documents", "*complete path*")]
     [InlineData("~/data", "Documents", "*complete path*")]
     [InlineData(" ", "Documents", "*complete path*")]
+    [InlineData(@"\Data", "Documents", "*complete path*")]
+    [InlineData(@"\", "Documents", "*complete path*")]
+    [InlineData("//", "Documents", "*complete path*")]
+    [InlineData("///srv", "Documents", "*complete path*")]
+    [InlineData("//server/share.", "Documents", "*end with a space or a dot*")]
     [InlineData("/srv/../etc", "Documents", "*must not contain '..'*")]
     [InlineData(@"D:\..\etc", "Documents", "*must not contain '..'*")]
     [InlineData("/srv/data ", "Documents", "*end with a space or a dot*")]
@@ -95,4 +101,19 @@ public class LocalStorageTests
 
     private static Storage _storage(string basePath)
         => new() { Technology = "local", UriSchema = "mypc", Host = basePath };
+
+
+    [Theory]
+    [InlineData("D:/x", true)]
+    [InlineData(@"d:\", true)]
+    [InlineData("D:", true)]
+    [InlineData(@"\\server\share", true)]
+    [InlineData("//server/share", true)]
+    [InlineData("/srv/x", false)]
+    [InlineData("/", false)]
+    public void ABasePath_IsOneOfWindowsOrOfLinux(string basePath, bool isWindows)
+    {
+        LocalStorage.BasePathError(basePath).Should().BeNull();
+        LocalStorage.IsWindowsBasePath(basePath).Should().Be(isWindows);
+    }
 }
