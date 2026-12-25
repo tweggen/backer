@@ -406,7 +406,11 @@ public partial class HannibalService
         storage.Networks = exp.Networks ?? "";
         storage.IsActive = exp.IsActive;
         storage.OAuth2Email = exp.OAuth2Email ?? "";
-        storage.Host = exp.Host ?? "";
+        // An export from before BAK-97 has no base path. Without it the endpoints would start at the root.
+        if (!LocalStorage.HasBasePath(storage) || !string.IsNullOrEmpty(exp.Host))
+        {
+            storage.Host = exp.Host ?? "";
+        }
         storage.Port = exp.Port;
         storage.Username = exp.Username ?? "";
         storage.Domain = exp.Domain ?? "";

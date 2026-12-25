@@ -98,6 +98,13 @@ public partial class HannibalService
             return;
         }
 
+        if (existing != null && LocalStorage.HasBasePath(existing) && storage.Host == "")
+        {
+            // The endpoints would suddenly start at the root, where a Sync could empty a whole drive.
+            throw new ArgumentException(
+                "The base path cannot be removed. If the paths shall start at the root, enter / or, on Windows, C:/.");
+        }
+
         _throwOnError(LocalStorage.NameError(storage.UriSchema));
         _throwOnError(LocalStorage.BasePathError(storage.Host));
         await _requireUnusedNameAsync(storage.UriSchema, userId, existing?.Id, cancellationToken);

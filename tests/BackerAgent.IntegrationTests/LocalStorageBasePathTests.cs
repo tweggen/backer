@@ -13,20 +13,23 @@ namespace BackerAgent.IntegrationTests;
 /// </summary>
 public class LocalStorageBasePathTests
 {
-    [Fact]
-    public async Task ABasePathOfWindows_IsUsedThereOnly()
+    [Theory]
+    [InlineData("D:/Data", true)]
+    [InlineData("D:", true)]
+    [InlineData("/srv/data", false)]
+    public async Task ABasePath_IsUsedOnlyOnTheSystemItIsFor(string basePath, bool isForWindows)
     {
         using var agent = await AgentHostFactory.CreateAsync();
         var endpoint = new Endpoint
         {
-            Path = "Documents", Storage = new Storage { Technology = "local", UriSchema = "mypc", Host = "D:/Data" }
+            Path = "Documents", Storage = new Storage { Technology = "local", UriSchema = "mypc", Host = basePath }
         };
 
         var create = () => agent.Service._createEndpointStateAsync(null!, endpoint, CancellationToken.None);
 
-        if (OperatingSystem.IsWindows())
+        if (OperatingSystem.IsWindows() == isForWindows)
         {
-            (await create()).Uri.Should().Be("mypc:D:/Data/Documents");
+            (await create()).Uri.Should().Be($"mypc:{basePath}/Documents");
         }
         else
         {
@@ -47,7 +50,11 @@ public class LocalStorageBasePathTests
         using var agent = await AgentHostFactory.CreateAsync();
         var endpoint = new Endpoint
         {
-            Path = path, Storage = new Storage { Technology = "local", UriSchema = "mypc", Host = "/srv/data" }
+            Path = path, Storage = new Storage
+            {
+                Technology = "local", UriSchema = "mypc",
+                Host = OperatingSystem.IsWindows() ? "C:/srv/data" : "/srv/data"
+            }
         };
         agent.Hannibal.AcquireNextJobAsync(
                 Arg.Is<AcquireParams>(p => p.Capabilities == "rclone,local-base-path"), Arg.Any<CancellationToken>())

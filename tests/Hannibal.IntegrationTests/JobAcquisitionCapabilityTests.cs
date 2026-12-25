@@ -197,17 +197,22 @@ public class JobAcquisitionCapabilityTests : ApiIntegrationTestBase
     public async Task An_agent_gets_its_job_with_and_without_a_username(string body)
     {
         await ArrangeAsync();
-        var email = UniqueEmail("acquire-username");
-        using var client = await CreateAuthenticatedClientAsync(email, Password);
-        var seed = await _seedRcloneAndGitJobsAsync(await _userIdAsync(email), gitJobSeededFirst: false);
+        try
+        {
+            var email = UniqueEmail("acquire-username");
+            using var client = await CreateAuthenticatedClientAsync(email, Password);
+            var seed = await _seedRcloneAndGitJobsAsync(await _userIdAsync(email), gitJobSeededFirst: false);
 
-        var response = await client.PostAsync(
-            AcquireRoute, new StringContent(body, Encoding.UTF8, "application/json"));
+            var response = await client.PostAsync(
+                AcquireRoute, new StringContent(body, Encoding.UTF8, "application/json"));
 
-        response.StatusCode.Should().Be(HttpStatusCode.OK);
-        (await response.Content.ReadFromJsonAsync<Job>())!.Id.Should().Be(seed.RcloneJobId);
-
-        await Fixture.ResetAsync();
+            response.StatusCode.Should().Be(HttpStatusCode.OK);
+            (await response.Content.ReadFromJsonAsync<Job>())!.Id.Should().Be(seed.RcloneJobId);
+        }
+        finally
+        {
+            await Fixture.ResetAsync();
+        }
     }
 
     /// <summary>
@@ -222,44 +227,49 @@ public class JobAcquisitionCapabilityTests : ApiIntegrationTestBase
     public async Task A_job_with_a_base_path_waits_for_an_agent_that_knows_it(string oldCapabilities, bool isSource)
     {
         await ArrangeAsync();
-        var email = UniqueEmail("base-path");
-        using var client = await CreateAuthenticatedClientAsync(email, Password);
-        var userId = await _userIdAsync(email);
-
-        // The one with the base path comes first, so an old agent has to pass it by.
-        var withBasePath = (await _seedRcloneAndGitJobsAsync(userId, gitJobSeededFirst: false)).RcloneJobId;
-        var other = (await _seedRcloneAndGitJobsAsync(userId, gitJobSeededFirst: false)).RcloneJobId;
-        await using (var context = Fixture.CreateContext())
+        try
         {
-            var job = await context.Jobs.Include(j => j.SourceEndpoint.Storage)
-                .Include(j => j.DestinationEndpoint.Storage).SingleAsync(j => j.Id == withBasePath);
-            var storage = (isSource ? job.SourceEndpoint : job.DestinationEndpoint).Storage;
-            storage.Technology = "local";
-            storage.Host = "D:/Data";
-            await context.SaveChangesAsync();
-        }
+            var email = UniqueEmail("base-path");
+            using var client = await CreateAuthenticatedClientAsync(email, Password);
+            var userId = await _userIdAsync(email);
 
-        async Task<List<int>> AcquireAllAsync(string capabilities)
-        {
-            var ids = new List<int>();
-            while (await _acquireAsync(client, capabilities) is { StatusCode: HttpStatusCode.OK } response)
+            // The one with the base path comes first, so an old agent has to pass it by.
+            var withBasePath = (await _seedRcloneAndGitJobsAsync(userId, gitJobSeededFirst: false)).RcloneJobId;
+            var other = (await _seedRcloneAndGitJobsAsync(userId, gitJobSeededFirst: false)).RcloneJobId;
+            await using (var context = Fixture.CreateContext())
             {
-                ids.Add((await response.Content.ReadFromJsonAsync<Job>())!.Id);
+                var job = await context.Jobs.Include(j => j.SourceEndpoint.Storage)
+                    .Include(j => j.DestinationEndpoint.Storage).SingleAsync(j => j.Id == withBasePath);
+                var storage = (isSource ? job.SourceEndpoint : job.DestinationEndpoint).Storage;
+                storage.Technology = "local";
+                storage.Host = "D:/Data";
+                await context.SaveChangesAsync();
             }
 
-            return ids;
-        }
+            async Task<List<int>> AcquireAllAsync(string capabilities)
+            {
+                var ids = new List<int>();
+                while (await _acquireAsync(client, capabilities) is { StatusCode: HttpStatusCode.OK } response)
+                {
+                    ids.Add((await response.Content.ReadFromJsonAsync<Job>())!.Id);
+                }
 
-        (await AcquireAllAsync(oldCapabilities)).Should().Contain(other).And.NotContain(withBasePath);
-        await using (var context = Fixture.CreateContext())
+                return ids;
+            }
+
+            (await AcquireAllAsync(oldCapabilities)).Should().Contain(other).And.NotContain(withBasePath);
+            await using (var context = Fixture.CreateContext())
+            {
+                (await context.Jobs.SingleAsync(j => j.Id == withBasePath))
+                    .Should().Match<Job>(j => j.State == Job.JobState.Ready && j.Owner == "");
+            }
+
+            (await AcquireAllAsync("rclone,local-base-path")).Should().Equal(withBasePath);
+        }
+        finally
         {
-            (await context.Jobs.SingleAsync(j => j.Id == withBasePath))
-                .Should().Match<Job>(j => j.State == Job.JobState.Ready && j.Owner == "");
+            await Fixture.ResetAsync();
         }
-
-        (await AcquireAllAsync("rclone,local-base-path")).Should().Equal(withBasePath);
-
-        await Fixture.ResetAsync();
     }
 
     private static async Task<HttpResponseMessage> _acquireAsync(HttpClient client, string? capabilities)

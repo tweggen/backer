@@ -31,6 +31,7 @@ public class LocalStorageValidationTests : ApiIntegrationTestBase
     [InlineData("d", "D:/", "storage name")]
     [InlineData("mypc", "srv/data", "base path")]
     [InlineData("mypc", "/srv/../etc", "base path")]
+    [InlineData("mypc", "D:/Backup ", "base path")]
     [InlineData("TAKEN", "/srv/data", "already used")]
     public async Task ANewStorageAndARenamedOne_FollowTheSameRules(string name, string basePath, string? error)
     {
@@ -79,6 +80,7 @@ public class LocalStorageValidationTests : ApiIntegrationTestBase
 
         (await client.GetFromJsonAsync<Storage>($"{StoragesRoute}/{id}"))!
             .Should().Match<Storage>(s => s.UriSchema == "mypc" && s.Host == "/srv/data" && s.Networks == "home");
+        await _shouldAnswerAsync(await _changeAsync(client, id, s => s.Host = ""), "cannot be removed");
         (await client.DeleteAsync($"{StoragesRoute}/{id}")).IsSuccessStatusCode.Should().BeTrue();
     }
 
@@ -123,6 +125,26 @@ public class LocalStorageValidationTests : ApiIntegrationTestBase
         (await import.Content.ReadFromJsonAsync<ImportResult>())!.StoragesCreated.Should().Be(2);
         (await client.GetFromJsonAsync<List<Storage>>(StoragesRoute))!.Select(s => (s.UriSchema, s.Host))
             .Should().BeEquivalentTo(new[] { ("Büro PC", @"D:\Daten für alle"), ("root", "") });
+    }
+
+
+    /// <summary>Exports from before BAK-97 have no base path.</summary>
+    [SkippableFact]
+    public async Task ImportingAnOlderExport_KeepsTheBasePath()
+    {
+        await ArrangeAsync();
+        using var client = await CreateAuthenticatedClientAsync(UniqueEmail("local-older"), Password);
+        var id = await _createdIdAsync(await _createAsync(client, "mypc", ""));
+        var export = await client.GetStringAsync("/api/hannibal/v1/config/export?includePasswords=false&includeInactive=false");
+        await _shouldAnswerAsync(await _changeAsync(client, id, s => s.Host = "D:/Backup"), null);
+
+        var import = await client.PostAsJsonAsync("/api/hannibal/v1/config/import", new ConfigImportRequest
+        {
+            ConfigJson = export, MergeStrategy = MergeStrategy.UpdateExisting
+        });
+
+        (await import.Content.ReadFromJsonAsync<ImportResult>())!.StoragesUpdated.Should().Be(1);
+        (await client.GetFromJsonAsync<Storage>($"{StoragesRoute}/{id}"))!.Host.Should().Be("D:/Backup");
     }
 
 

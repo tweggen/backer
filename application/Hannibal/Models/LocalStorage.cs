@@ -61,6 +61,13 @@ public static class LocalStorage
             return $"The base path '{basePath}' must be a complete path, such as D:/Data or /srv/data.";
         }
 
+        // Windows ignores these at the end of a name, rclone does not and would use another folder.
+        if (basePath.EndsWith(' ')
+            || basePath[0] != '/' && _segments(basePath).Any(s => s.EndsWith(' ') || s.EndsWith('.') && s != ".."))
+        {
+            return $"No folder in the base path '{basePath}' must end with a space or a dot.";
+        }
+
         return _hasParentSegment(basePath) ? $"The base path '{basePath}' must not contain '..'." : null;
     }
 
@@ -108,6 +115,7 @@ public static class LocalStorage
         return $"{storage.UriSchema}:{basePath.TrimEnd('/')}/{path.TrimStart('/')}";
     }
 
-    private static bool _hasParentSegment(string path)
-        => path.Split('/', '\\').Any(segment => segment == "..");
+    private static bool _hasParentSegment(string path) => _segments(path).Contains("..");
+
+    private static string[] _segments(string path) => path.Split('/', '\\');
 }

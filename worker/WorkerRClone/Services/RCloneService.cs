@@ -745,9 +745,10 @@ public class RCloneService : BackgroundService
 
         /*
          * On Linux, rclone takes "D:/x" for a folder below its working
-         * directory, and the job would seem to succeed.
+         * directory, and on Windows "/srv/x" for one on the current drive. The
+         * job would seem to succeed. "D:" alone needs the slash to be complete.
          */
-        if (LocalStorage.HasBasePath(storage) && !Path.IsPathRooted(storage.Host))
+        if (LocalStorage.HasBasePath(storage) && !Path.IsPathFullyQualified(storage.Host + "/"))
         {
             throw new LocalStorageException($"The base path '{storage.Host}' of the storage '{storage.UriSchema}' is not one of this computer.");
         }

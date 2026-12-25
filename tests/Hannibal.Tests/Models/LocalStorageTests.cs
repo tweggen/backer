@@ -30,6 +30,7 @@ public class LocalStorageTests
     [InlineData("/srv/Büro Daten", "Fotos 2024/Äpfel", "mypc:/srv/Büro Daten/Fotos 2024/Äpfel")]
     [InlineData(@"/srv/a\b", "Documents", @"mypc:/srv/a\b/Documents")]
     [InlineData("/srv/x", "a..b/...", "mypc:/srv/x/a..b/...")]
+    [InlineData("/srv/x./y", "Documents", "mypc:/srv/x./y/Documents")]
     public void RCloneUri_JoinsNameBasePathAndPath(string basePath, string path, string expected)
         => LocalStorage.RCloneUri(_storage(basePath), path).Should().Be(expected);
 
@@ -40,6 +41,10 @@ public class LocalStorageTests
     [InlineData("~/data", "Documents", "*complete path*")]
     [InlineData(" ", "Documents", "*complete path*")]
     [InlineData("/srv/../etc", "Documents", "*must not contain '..'*")]
+    [InlineData(@"D:\..\etc", "Documents", "*must not contain '..'*")]
+    [InlineData("/srv/data ", "Documents", "*end with a space or a dot*")]
+    [InlineData("D:/data ", "Documents", "*end with a space or a dot*")]
+    [InlineData(@"D:\data.\x", "Documents", "*end with a space or a dot*")]
     [InlineData("/srv/data", "../other", "*must not contain '..'*")]
     [InlineData("D:/data", @"Documents\..\..\other", "*must not contain '..'*")]
     [InlineData("D:/data", "D:/data/Documents", "*must not name a drive*")]
