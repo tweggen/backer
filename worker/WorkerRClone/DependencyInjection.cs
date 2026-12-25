@@ -2,7 +2,6 @@ using Hannibal;
 using Hannibal.Configuration;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Options;
 using WorkerRClone.Configuration;
 using WorkerRClone.Services;
 using WorkerRClone.Services.Providers;
@@ -20,25 +19,8 @@ public static class DependencyInjection
         services.Configure<RCloneServiceOptions>(
             configuration.GetSection("RCloneService"));
 
-        // Register the OAuth2 client factory (behind IOAuth2ClientFactory) with
-        // options from configuration
-        services.AddSingleton<IOAuth2ClientFactory>(sp =>
-        {
-            var options = sp.GetRequiredService<IOptionsMonitor<RCloneServiceOptions>>();
-            var oauthOptions = options.CurrentValue.OAuth2 ?? new OAuthOptions();
-            var factory = new OAuth2ClientFactory(oauthOptions);
-            
-            // Subscribe to options changes
-            options.OnChange(updated =>
-            {
-                if (updated?.OAuth2 != null)
-                {
-                    factory.OnUpdateOptions(updated.OAuth2);
-                }
-            });
-            
-            return factory;
-        });
+        // Without credentials of its own: each storage brings the ones it was connected with.
+        services.AddSingleton<IOAuth2ClientFactory>(new OAuth2ClientFactory(new OAuthOptions()));
 
         // Register storage providers
         services.AddStorageProviders();

@@ -51,7 +51,17 @@ public class RCloneStorages
         }
 
         var state = await CreateStorageStateAsync(storage, cancellationToken);
-        _mapStorageStates[storage.Technology] = state;
+
+        /*
+         * Without parameters it is not usable, for instance because the cloud
+         * could not be reached. Try again at the next use, there is no older
+         * rclone configuration to fall back to.
+         */
+        if (state.RCloneParameters.Count > 0)
+        {
+            _mapStorageStates[storage.Technology] = state;
+        }
+
         return state;
     }
 

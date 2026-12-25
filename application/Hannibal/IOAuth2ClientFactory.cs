@@ -21,8 +21,8 @@ public interface IOAuth2ClientFactory
     OAuth2Client CreateOAuth2Client(Guid stateId, string provider);
 
     /// <summary>
-    /// Replaces the options this factory creates its clients from.
-    /// Used by the WorkerRClone options-change hook.
+    /// The same with the client id and secret of a connected storage, for the
+    /// agent, which has no credentials of its own.
     /// </summary>
-    void OnUpdateOptions(OAuthOptions? oauthOptions);
+    OAuth2Client CreateOAuth2Client(Guid stateId, string provider, OAuthProviderOptions credentials);
 }

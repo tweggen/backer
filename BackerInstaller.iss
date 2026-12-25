@@ -169,6 +169,79 @@ begin
   end;
 end;
 
+{ The exit code of a Windows tool, or -1 when it could not be started. }
+function RunTool(Tool: string; Params: string): Integer;
+begin
+  if not Exec(ExpandConstant('{sys}\' + Tool), Params, '', SW_HIDE, ewWaitUntilTerminated, Result) then
+    Result := -1;
+end;
+
+{ Gives everything directly inside Folder the permissions of Folder instead of
+  its own, so that no file of an earlier installation stays readable. /L: a link
+  is changed itself, not what it points to. }
+function InheritPermissions(Folder: string): Boolean;
+var
+  Found: TFindRec;
+  Item: string;
+begin
+  Result := True;
+  if not FindFirst(Folder + '\*', Found) then
+    exit;
+
+  try
+    repeat
+      if (Found.Name <> '.') and (Found.Name <> '..') then
+      begin
+        Item := '"' + Folder + '\' + Found.Name + '"';
+        Result := (RunTool('icacls.exe', Item + ' /setowner *S-1-5-32-544 /L /Q') = 0)
+          and (RunTool('icacls.exe', Item + ' /reset /L /Q') = 0)
+          and Result;
+      end;
+    until not FindNext(Found);
+  finally
+    FindClose(Found);
+  end;
+end;
+
+{ The configuration holds the user's password and the access to their clouds,
+  and by default every user of the computer can read ProgramData. Leaves the
+  folder to the service (SYSTEM, S-1-5-18) and to administrators (S-1-5-32-544).
+  By number, because Windows translates the names. }
+function RestrictDataFolder(Folder: string): Boolean;
+begin
+  Result := ForceDirectories(Folder)
+    and (RunTool('icacls.exe', '"' + Folder + '" /setowner *S-1-5-32-544 /Q') = 0)
+    and (RunTool('icacls.exe', '"' + Folder + '" /reset /Q') = 0)
+    and (RunTool('icacls.exe', '"' + Folder + '" /inheritance:r'
+           + ' /grant:r *S-1-5-18:(OI)(CI)F *S-1-5-32-544:(OI)(CI)F /Q') = 0)
+    and InheritPermissions(Folder)
+    and InheritPermissions(Folder + '\Config')
+    and InheritPermissions(Folder + '\Logs');
+end;
+
+{ Before any file is copied. A text returned here stops the setup and is shown. }
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  DataFolder: string;
+begin
+  Result := '';
+  DataFolder := ExpandConstant('{commonappdata}\Backer');
+
+  { Unlike sc.exe it waits until the service has stopped. It fails when there is
+    none yet, which is fine. }
+  RunTool('net.exe', 'stop BackerAgent');
+
+  { Earlier versions logged the password. }
+  DelTree(DataFolder + '\Logs\*', False, True, False);
+
+  if not RestrictDataFolder(DataFolder) then
+  begin
+    RunTool('net.exe', 'start BackerAgent');
+    Result := 'Could not restrict access to ' + DataFolder + '. '
+      + 'The password of your Backer account would be readable for every user of this computer.';
+  end;
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   ResultCode: Integer;

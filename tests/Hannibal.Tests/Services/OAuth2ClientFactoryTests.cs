@@ -291,21 +291,16 @@ public class OAuth2ClientFactoryTests
 
 
     [Fact]
-    public void OnUpdateOptions_ReplacesOptions_ButIgnoresNull()
+    public void GivenCredentials_WinOverTheConfiguredOnes()
     {
-        var factory = new OAuth2ClientFactory(_onedriveOptions());
+        var factory = new OAuth2ClientFactory(_onedriveOptions(redirectUri: "https://configured.example/cb"));
 
-        factory.OnUpdateOptions(null);
-        factory.CreateOAuth2Client(Guid.NewGuid(), "onedrive").Configuration.ClientId
-            .Should().Be("11111111-2222-3333-4444-555555555555");
+        var client = factory.CreateOAuth2Client(Guid.NewGuid(), "onedrive",
+            new OAuthProviderOptions { ClientId = "of-the-storage", ClientSecret = "secret-of-the-storage" });
 
-        var updated = _onedriveOptions(redirectUri: "https://updated.example/cb");
-        updated.Providers["onedrive"].ClientId = "new-client-id";
-        factory.OnUpdateOptions(updated);
-
-        var client = factory.CreateOAuth2Client(Guid.NewGuid(), "onedrive");
-        client.Configuration.ClientId.Should().Be("new-client-id");
-        client.Configuration.RedirectUri.Should().Be("https://updated.example/cb");
+        client.Configuration.ClientId.Should().Be("of-the-storage");
+        client.Configuration.ClientSecret.Should().Be("secret-of-the-storage");
+        client.Configuration.RedirectUri.Should().Be("https://configured.example/cb");
     }
 
 

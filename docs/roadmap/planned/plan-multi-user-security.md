@@ -1,8 +1,8 @@
 # Make Backer safe for a second user
 
 Status: **approved by the owner on 2026-12-25, with D1 to D5 as recommended.** Reviewed
-independently in three rounds, GREEN on 2026-12-25. Step 1 is merged (PR #23), Step 2 is implemented
-(BAK-87). Open: Step 3 (BAK-88) and Step 4.
+independently in three rounds, GREEN on 2026-12-25. Steps 1 and 2 are merged (PR #23, PR #24),
+Step 3 is implemented (BAK-88). Open: gates 3.1 and 3.5 on Windows, and Step 4.
 Tickets: BAK-73, BAK-74, BAK-87, BAK-88. Written against `origin/main` at `5316d73`.
 
 All findings come from reading the code. None was tried against the live server or an installed agent.
@@ -191,25 +191,37 @@ Gates:
   `RCloneService` goes too. The agent always starts its own rclone on a free loopback port and no
   longer attaches to one it finds on 5572. Tests keep `RCloneUrl` for their stub.
 - `backer-rclone.conf` is rebuilt from the current user's storages at every start, not merged.
-- Per D4 the installer restricts the config and log folders, using SIDs because group names are
+- Per D4 the installer restricts the config and log folders (with their parent
+  `%ProgramData%\Backer`), using SIDs because group names are
   translated, also when it updates an existing installation. It deletes the old logs.
 - The client secrets leave the source. The agent refreshes tokens with those stored with each storage,
   as rclone does already.
 
 Gates:
 - [ ] 3.1 The ports cannot be reached from another machine; YourBacker and an OAuth2 login work.
-- [ ] 3.2 No response of the agent contains a password, client secret, token or rclone login; saving
+      *`AgentHardeningTests`; by hand on Linux the network address is refused on both ports and
+      YourBacker's window loads and saves. Open: a real OAuth2 login, and Windows.*
+- [x] 3.2 No response of the agent contains a password, client secret, token or rclone login; saving
       without retyping it keeps it.
-- [ ] 3.3 A test starts the agent with known secrets, changes the configuration, and finds none of
+      *`AgentHardeningTests`.*
+- [x] 3.3 A test starts the agent with known secrets, changes the configuration, and finds none of
       them in the captured log.
-- [ ] 3.4 A foreign `Host` or `Origin` is refused.
+      *`AgentHardeningTests.NoCredential_ReachesTheLog`, on the agent's log file. It also found the
+      code of an OAuth2 login there, which ASP.NET Core logged with the address.*
+- [x] 3.4 A foreign `Host` or `Origin` is refused.
+      *`AgentHardeningTests`.*
 - [ ] 3.5 On Windows, a standard user cannot read the config folder after a new installation and
       after an update, nor the log folder; the service still starts, logs and saves its configuration.
-- [ ] 3.6 The login from the public repository is refused by a running agent's rclone.
-- [ ] 3.7 After the agent switches to another account (which takes a restart, see Step 2), the rclone
+- [x] 3.6 The login from the public repository is refused by a running agent's rclone.
+      *`AgentHardeningTests` with a stand-in; by hand on Linux with rclone 1.69.0, which the installer
+      bundles, and a configuration that still contains that login.*
+- [x] 3.7 After the agent switches to another account (which takes a restart, see Step 2), the rclone
       configuration holds only that account's storages.
-- [ ] 3.8 An agent without built-in secrets refreshes OneDrive and Dropbox tokens with the stored ones.
-- [ ] 3.9 A leftover rclone process on 5572 neither blocks the agent nor receives its login.
+      *`AgentHardeningTests`.*
+- [x] 3.8 An agent without built-in secrets refreshes OneDrive and Dropbox tokens with the stored ones.
+      *`AgentHardeningTests`, without the providers. Step 4 does it for real.*
+- [x] 3.9 A leftover rclone process on 5572 neither blocks the agent nor receives its login.
+      *`AgentHardeningTests`; by hand on Linux with rclone 1.69.0: it got no request.*
 
 ### Step 4 — Trial, then the other computer
 

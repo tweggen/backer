@@ -10,7 +10,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using TestSupport.RClone;
 using Tools;
@@ -101,9 +100,8 @@ public sealed class AgentHostOptions
 /// agent never talks to an API;</item>
 /// <item><see cref="ConfigHelper{TOptions}"/> is rebuilt against a throwaway
 /// directory, because the production registration in
-/// <c>BackerAgent/Program.cs:111-135</c> layers in user secrets and machine
-/// config files. Without this a test run would load the real OneDrive and
-/// Dropbox client secrets of whoever runs it;</item>
+/// <c>BackerAgent/Program.cs</c> layers in the user secrets and the config
+/// files of whoever runs the tests;</item>
 /// <item><c>HubConnectionService</c> gets no connections, so nothing tries to open
 /// one. The connection object itself stays, because
 /// <c>RCloneService</c> resolves <c>connections["hannibal"]</c> in its
@@ -199,6 +197,10 @@ public sealed class AgentHostFactory : WebApplicationFactory<BackerAgentHost>
     /// <summary>The hosted <see cref="GitWorkerService"/> instance.</summary>
     public GitWorkerService GitService =>
         Services.GetServices<IHostedService>().OfType<GitWorkerService>().Single();
+
+    /// <summary>What this agent's <c>config.json</c> holds, which is all <c>PUT /config</c> writes.</summary>
+    public RCloneServiceOptions StoredOptions() =>
+        Services.GetRequiredService<ConfigHelper<RCloneServiceOptions>>().Load();
 
     /// <summary>The state the service is in right now.</summary>
     public RCloneServiceState.ServiceState CurrentState => Service._state.State;
@@ -326,7 +328,7 @@ public sealed class AgentHostFactory : WebApplicationFactory<BackerAgentHost>
             {
                 Directory.CreateDirectory(_configDirectory);
                 var helper = new ConfigHelper<RCloneServiceOptions>(
-                    NullLogger<ConfigHelper<RCloneServiceOptions>>.Instance,
+                    sp.GetRequiredService<ILogger<ConfigHelper<RCloneServiceOptions>>>(),
                     b => b,
                     "BackerTests",
                     _configDirectory);
@@ -391,15 +393,14 @@ public sealed class AgentHostFactory : WebApplicationFactory<BackerAgentHost>
             RCloneOptions = "rcd",
             UrlSignalR = "http://127.0.0.1:1",
 
-            RCloneUrl = Stub.BaseAddress,
+            RCloneUrl = Stub.AddressWithLogin,
             SkipProcessStart = true,
             Autostart = true,
 
             /*
              * Without this the agent rewrites the real backer-rclone.conf of
-             * the machine running the tests: it is loaded and saved on every
-             * StartAsync (RCloneService.cs:2196-2199) and again after every
-             * backend login. Two hosts in parallel also raced on that one file.
+             * the machine running the tests: it is written on every StartAsync
+             * and again after every backend login. Two hosts in parallel also raced on that one file.
              */
             ConfigDirectory = RCloneConfigDirectory
         };

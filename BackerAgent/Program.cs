@@ -7,17 +7,16 @@ using Hannibal.Client.Configuration;
 using BackerAgent;
 using Microsoft.AspNetCore.Http.HttpResults;
 using WorkerRClone;
-using Microsoft.AspNetCore.HttpLogging;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.Extensions.Options;
 using Microsoft.OpenApi.Models;
 using Serilog;
+using Serilog.Events;
 using Tools;
 using WorkerRClone.Configuration;
 using WorkerRClone.Services;
-using WorkerRClone.Services.Utils;
 using WorkerGit;
 using WorkerGit.Services;
 
@@ -51,6 +50,8 @@ string logPath = Path.Combine(logDir, "service-.log");
 
 Log.Logger = new LoggerConfiguration()
     .MinimumLevel.Information()
+    // Its messages about requests contain the address, and with it the code of an OAuth2 login.
+    .MinimumLevel.Override("Microsoft.AspNetCore", LogEventLevel.Warning)
     .WriteTo.File(
         path: logPath,
         rollingInterval: RollingInterval.Day,
@@ -104,34 +105,11 @@ builder.Services.AddSingleton<IStaticTokenProvider, ConstantTokenProvider>();
 builder.Services.AddSingleton<INetworkIdentifier, NetworkIdentifierHostedService>();
 builder.Services.AddHostedService<NetworkIdentifierHostedService>();
 
-// Configure HTTP logging
-builder.Services.AddHttpLogging(logging =>
-{
-    logging.LoggingFields = HttpLoggingFields.All;
-    logging.RequestHeaders.Add("Authorization");
-    logging.ResponseHeaders.Add("Content-Type");
-});
-
 builder.Services.AddSingleton<ConfigHelper<RCloneServiceOptions>>(sp =>
 {
     var logger = sp.GetRequiredService<ILogger<ConfigHelper<RCloneServiceOptions>>>();
     var helper = new ConfigHelper<RCloneServiceOptions>(logger,
-        b =>
-            b
-                /*
-                 * Baked-in defaults first, so that user-secrets (and later
-                 * environment variables) can override them, e.g. after a
-                 * client secret rotation.
-                 */
-                .AddInMemoryCollection(new Dictionary<string, string?>
-                {
-                    [$"RCloneService:oauth2:Providers:onedrive:Client{""}Id"] = "d9b13a4a-f0bd-4793-b638-93fc1b941662",
-                    [$"RCloneService:oauth2:Providers:onedrive:Client{""}Secret"] = RClonePasswordObscurer.Reveal("uSLyjf5XSidvp_6ZeuyqYGoa1aqTZvZdSQGnUzu4ZvJEZhnzqnXi_6hS3ak0ucDB9ezFy1Hh2Y4"),
-                    [$"RCloneService:oauth2:Providers:dropbox:Client{""}Id"] = "4bpfjazat4ruy39",
-                    [$"RCloneService:oauth2:Providers:dropbox:Client{""}Secret"] = RClonePasswordObscurer.Reveal("5BTX7BJ0B9lMoTeSC65QiVCM1GzYGGxm7OtrlXcuBg"),
-
-                })
-                .AddUserSecrets<Program>(optional: true));
+        b => b.AddUserSecrets<Program>(optional: true));
 
     builder.Configuration.AddConfiguration(helper.Configuration);
 
@@ -238,19 +216,21 @@ builder.WebHost.ConfigureKestrel(options =>
     }
     
     /*
-     * Default port listener.
+     * Default port listener, for this computer only.
      * Hard coded also in client.
      */
-    options.ListenAnyIP(5931);
+    options.ListenLocalhost(5931);
     
     /*
      * OAuth2 rclone redirect
      */
-    options.ListenAnyIP(53682);
+    options.ListenLocalhost(LocalRequestGuard.OAuth2ReturnPort);
 });
 
 // Build the application
 var app = builder.Build();
+
+app.UseLocalRequestGuard();
 
 /*
  * Adds config.json to the configuration. This comes before any service that
@@ -301,11 +281,16 @@ app.MapPost("/stop", async (
 
 app.MapGet("/config", async (
     HttpContext ctx,
-    IOptions<RCloneServiceOptions> options,
+    IOptionsMonitor<RCloneServiceOptions> options,
     CancellationToken CancellationToken
 ) =>
 {
-    return Results.Ok(options.Value);
+    var current = options.CurrentValue;
+    return Results.Ok(new AgentConfig(
+        current.UrlSignalR,
+        current.BackerUsername,
+        current.Autostart,
+        HasPassword: !string.IsNullOrWhiteSpace(current.BackerPassword)));
 });
 
 
@@ -356,33 +341,49 @@ app.MapPost("/jobs/{jobId}/abort", async (
 
 app.MapPut("/config", async (
     HttpContext ctx,
-    [FromBody] RCloneServiceOptions rcloneServiceOptions,
+    [FromBody] AgentConfigUpdate update,
+    IOptionsMonitor<RCloneServiceOptions> options,
     ConfigHelper<RCloneServiceOptions> configHelper,
     AgentLogin agentLogin,
     CancellationToken cancellationToken
 ) =>
 {
-    if (string.IsNullOrWhiteSpace(rcloneServiceOptions.UrlSignalR))
+    if (string.IsNullOrWhiteSpace(update.UrlSignalR))
     {
         return Results.BadRequest("Cloud URL must be provided.");
     }
 
-    if (string.IsNullOrWhiteSpace(rcloneServiceOptions.BackerUsername)
-        || string.IsNullOrWhiteSpace(rcloneServiceOptions.BackerPassword))
+    if (string.IsNullOrWhiteSpace(update.BackerUsername))
     {
-        return Results.BadRequest("Backer username and password must both be provided.");
+        return Results.BadRequest("Backer username must be provided.");
     }
 
     /*
-     * Changing the configuration should trigger a change in the current configuration part.
-     * Avoid certain critical data.
+     * Everything else in config.json stays as it is.
      */
-    rcloneServiceOptions.RClonePath = null;
-    rcloneServiceOptions.RCloneOptions = null;
-    rcloneServiceOptions.OAuth2 = null;
-    configHelper.Save(rcloneServiceOptions);
+    var stored = configHelper.Load();
 
-    return agentLogin.NeedsRestartFor(rcloneServiceOptions.BackerUsername)
+    if (!string.IsNullOrWhiteSpace(update.BackerPassword))
+    {
+        stored.BackerPassword = update.BackerPassword;
+    }
+    else
+    {
+        var current = options.CurrentValue;
+        if (string.IsNullOrWhiteSpace(stored.BackerPassword ?? current.BackerPassword)
+            || !string.Equals(stored.BackerUsername ?? current.BackerUsername, update.BackerUsername,
+                StringComparison.OrdinalIgnoreCase))
+        {
+            return Results.BadRequest("The password of this account must be provided.");
+        }
+    }
+
+    stored.UrlSignalR = update.UrlSignalR;
+    stored.BackerUsername = update.BackerUsername;
+    stored.Autostart = update.Autostart;
+    configHelper.Save(stored);
+
+    return agentLogin.NeedsRestartFor(update.BackerUsername)
         ? Results.Ok("Saved. Restart this computer or its BackerAgent service to use this account. "
                      + "Until then the agent goes on with the previous one.")
         : Results.Ok();
@@ -531,7 +532,7 @@ app.MapGet("/", async (
     }
 })
 .WithName("DropboxOAuthCallback")
-.RequireHost("*:53682");
+.RequireHost($"*:{LocalRequestGuard.OAuth2ReturnPort}");
 ;
 
 
@@ -547,7 +548,6 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseHttpsRedirection();
-app.UseHttpLogging();
 // app.UseAntiforgery();
 
 // Health check endpoint

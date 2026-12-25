@@ -1,8 +1,3 @@
-using System.Text.Json;
-using System.Text.Json.Serialization;
-using Hannibal.Configuration;
-using Hannibal.Models;
-
 namespace WorkerRClone.Configuration;
 
 
@@ -20,10 +15,9 @@ public class RCloneServiceOptions
     public string? RCloneOptions { get; set; }
 
     /**
-     * Where rclone's remote control interface listens, e.g.
-     * "http://localhost:5572". Leave unset for the well-known default; when
-     * set it wins over both the default and whatever a started rclone
-     * advertises, which is how tests point the agent at a stub.
+     * For tests only: talk to this address, login included, e.g.
+     * "http://user:password@127.0.0.1:1234", instead of to the rclone the
+     * agent starts itself.
      */
     public string? RCloneUrl { get; set; }
 
@@ -57,13 +51,17 @@ public class RCloneServiceOptions
      */
     public bool Autostart { get; set; }
     
-    [JsonPropertyName("oauth2")]
-    public OAuthOptions? OAuth2 { get; set; }
     
-    
+    /**
+     * This ends up in the log, so it names what may be read there. The
+     * credentials, and RCloneUrl and RCloneOptions, which can contain some,
+     * are left out.
+     */
     public override string ToString()
     {
-        return JsonSerializer.Serialize(this);
+        return $"BackerUsername = {BackerUsername}, UrlSignalR = {UrlSignalR}, RClonePath = {RClonePath}, "
+               + $"ConfigDirectory = {ConfigDirectory}, SkipProcessStart = {SkipProcessStart}, "
+               + $"SkipJobAcquisition = {SkipJobAcquisition}, Autostart = {Autostart}";
     }
 
     public RCloneServiceOptions(RCloneServiceOptions o)
@@ -78,7 +76,6 @@ public class RCloneServiceOptions
         SkipJobAcquisition = o.SkipJobAcquisition;
         UrlSignalR = o.UrlSignalR;
         Autostart = o.Autostart;
-        OAuth2 = o.OAuth2 != null ? new OAuthOptions(o.OAuth2) : null;
     }
 
     public RCloneServiceOptions()

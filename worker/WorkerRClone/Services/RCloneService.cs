@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Net.Http.Headers;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading.Channels;
@@ -85,14 +86,10 @@ public class RCloneService : BackgroundService
     
     private readonly IServiceScopeFactory _serviceScopeFactory;
 
-    internal const string _defaultRCloneUrl = "http://localhost:5572";
-
     /**
-     * Where we last learned rclone is listening. Starts at the well-known
-     * default and is replaced by the address a freshly started rclone
-     * advertised on its stderr.
+     * Address and login of the rclone we started, see _startRCloneProcess.
      */
-    private string _discoveredRCloneUrl = _defaultRCloneUrl;
+    private string? _startedRCloneUrl = null;
     private readonly INetworkIdentifier _networkIdentifier;
     
     private RCloneConfigManager? _configManager = null;
@@ -160,21 +157,15 @@ public class RCloneService : BackgroundService
 
 
     /**
-     * The address to talk to rclone on. An explicitly configured RCloneUrl
-     * wins over everything - that is how a test points us at a stub - and
-     * otherwise we use whatever the running rclone last advertised, falling
-     * back to the well-known local port.
+     * The address to talk to rclone on, login included: the configured
+     * RCloneUrl, which is how a test points us at a stub, or that of the rclone
+     * we started. Null while there is none. One that somebody else started is
+     * never used: whoever listens there would get our users' credentials.
      */
-    internal string _rcloneUrl() => _resolveRCloneUrl(_options?.RCloneUrl, _discoveredRCloneUrl);
-
-
-    /**
-     * Pure form of the rule above, so it can be tested without building a
-     * service: a configured URL wins, anything blank falls through to what we
-     * discovered (which starts as the well-known default).
-     */
-    internal static string _resolveRCloneUrl(string? configuredUrl, string discoveredUrl)
-        => !string.IsNullOrWhiteSpace(configuredUrl) ? configuredUrl : discoveredUrl;
+    private string? _rcloneUrl()
+        => !string.IsNullOrWhiteSpace(_options?.RCloneUrl) ? _options.RCloneUrl
+            : _processRClone is { HasExited: false } ? _startedRCloneUrl
+            : null;
 
 
     private string _rcloneConfigFile()
@@ -208,9 +199,21 @@ public class RCloneService : BackgroundService
     
     public override void Dispose()
     {
-        _processRClone?.Kill();
-        _processRClone?.Dispose();
+        _stopRCloneProcess();
         base.Dispose();
+    }
+
+
+    /**
+     * Stop our rclone, if it runs. Nobody else can use it, as only we know its
+     * login, but it would go on working with the credentials it has.
+     */
+    private void _stopRCloneProcess()
+    {
+        var processRClone = _processRClone;
+        _processRClone = null;
+        processRClone?.Kill();
+        processRClone?.Dispose();
     }
 
 
@@ -961,14 +964,8 @@ public class RCloneService : BackgroundService
 
     private async void _readPrintLog(StreamReader readerStdErr, CancellationToken cancellationToken)
     {
-        while (!_processRClone.HasExited)
+        while (await readerStdErr.ReadLineAsync(cancellationToken) is { } message)
         {
-            string? message = await readerStdErr.ReadLineAsync(cancellationToken);
-            if (null == message)
-            {
-                _logger.LogInformation("rclone log terminates.");
-                break;
-            }
             _logger.LogInformation($"rclone: {message}");
 
             _handleStderrLine(message);
@@ -1033,98 +1030,90 @@ public class RCloneService : BackgroundService
             throw new InvalidOperationException("RCloneService: No options available.");
         }
 
-        var options = $" --config=\"{_rcloneConfigFile()}\" " + _options.RCloneOptions;
-        
+        _stopRCloneProcess();
+
         _logger.LogInformation($"Trying to start rclone from {_options.RClonePath}...");
         var startInfo = new ProcessStartInfo()
         {
             FileName =  _decodePath(_options.RClonePath),
-            Arguments = options,
+            Arguments = $" --config=\"{_rcloneConfigFile()}\" " + _withoutRemoteControlFlags(_options.RCloneOptions),
             UseShellExecute = false,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             CreateNoWindow = true
         };
+
+        /*
+         * A new login each time and a free port that only this computer can
+         * reach. Through the environment, because everybody on the computer can
+         * read the command line.
+         */
+        const string username = "backer";
+        var password = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+        startInfo.Environment["RCLONE_RC_ADDR"] = "127.0.0.1:0";
+        startInfo.Environment["RCLONE_RC_USER"] = username;
+        startInfo.Environment["RCLONE_RC_PASS"] = password;
+
         _processRClone = CrossPlatformProcessManager.StartManagedProcess(startInfo);
 
-        string? urlRClone = null;
-        
-        if (_processRClone != null)
+        StreamReader reader = _processRClone.StandardError;
+        string strErrorOutput = "";
+        Regex reUrl = new("http://(?<url>[1-9][0-9]*\\.[0-9][1-9]*\\.[0-9][1-9]*\\.[0-9][1-9]*:[1-9][0-9]*)/");
+        while (true)
         {
-            StreamReader reader = _processRClone.StandardError;
-            string strErrorOutput = "";
-            Regex reUrl = new("http://(?<url>[1-9][0-9]*\\.[0-9][1-9]*\\.[0-9][1-9]*\\.[0-9][1-9]*:[1-9][0-9]*)/");
-            while (true)
+            string? output = await reader.ReadLineAsync(cancellationToken);
+            if (null == output)
             {
-                if (_processRClone.HasExited)
-                {
-                    _logger.LogError($"rclone exited with error {strErrorOutput}" );
-                    // throw new InvalidOperationException("rclone exited with error: ");
-                    break;
-                }
-                string? output = await reader.ReadLineAsync(cancellationToken);
-                if (null == output)
-                {
-                    _logger.LogError($"rclone did not start with expected output but {strErrorOutput}" );
-                    throw new InvalidOperationException("rclone did not start with the expected output,");
-                }
-
-                strErrorOutput += output + "\n";
-                Match match = reUrl.Match(output);
-                if (match.Success)
-                {
-                    /*
-                     * The capture group is host:port without a scheme, so it
-                     * has to be turned back into an absolute URL before it is
-                     * usable as an HttpClient base address.
-                     */
-                    urlRClone = _toRCloneUrl(match.Groups["url"].Value);
-                    _logger.LogInformation($"rclone: {strErrorOutput}");
-                    break;
-                }
+                throw new InvalidOperationException($"rclone did not start with the expected output but {strErrorOutput}");
             }
 
-            Task.Run(() => _readPrintLog(reader, cancellationToken));
+            strErrorOutput += output + "\n";
+            Match match = reUrl.Match(output);
+            if (match.Success)
+            {
+                var address = match.Groups["url"].Value;
+                _startedRCloneUrl = $"http://{username}:{password}@{address}/";
+                _logger.LogInformation($"rclone: {strErrorOutput}");
+                _logger.LogInformation($"RCloneService: rclone remote control is at {address}.");
+                break;
+            }
         }
 
-
-        if (null == urlRClone)
-        {
-            _logger.LogWarning("rclone did not start at all, trying to use an already started instance");
-        }
-        else
-        {
-            /*
-             * Remember where rclone actually bound. Previously this was parsed
-             * and then thrown away, so an rclone on any port other than the
-             * default was unreachable.
-             */
-            _discoveredRCloneUrl = urlRClone;
-            _logger.LogInformation($"RCloneService: rclone remote control is at {urlRClone}.");
-        }
+        _ = Task.Run(() => _readPrintLog(reader, cancellationToken));
     }
 
 
     /**
-     * Turn the "host:port" rclone prints on startup into an absolute URL,
-     * returning null when it is not something we can talk to.
+     * The configured rclone options without those that say where the remote
+     * control listens and who may use it. Installed configurations still have
+     * the login of earlier versions, and to rclone the command line counts more
+     * than the environment.
      */
-    internal static string? _toRCloneUrl(string hostAndPort)
-        => Uri.TryCreate($"http://{hostAndPort}/", UriKind.Absolute, out var uri)
-            ? uri.ToString()
-            : null;
+    internal static string _withoutRemoteControlFlags(string? rcloneOptions)
+        => Regex.Replace(
+            rcloneOptions ?? "",
+            "--rc-(?:no-auth(?:=\\S*)?|(?:addr|user|pass|htpasswd)(?:=|\\s+)(?:\"[^\"]*\"|\\S)*)(?=\\s|$)",
+            "");
 
 
     /**
-     * Test if we have an rclone process running using our authentication scheme.
+     * Test if our rclone process is running and accepts our login.
      * This creates an http service, leaving it in useful condition if the test was
      * successful.
      * Also download the list of remotes supported by rsync.
      */
-    private async Task<bool> _haveRCloneProcess(string urlRClone)
+    private async Task<bool> _haveRCloneProcess()
     {
-        _rcloneHttpClient = new HttpClient() { BaseAddress = new Uri(urlRClone) };
-        var byteArray = new UTF8Encoding().GetBytes("who:how");
+        if (_rcloneUrl() is not { } urlRClone)
+        {
+            return false;
+        }
+
+        var uri = new UriBuilder(urlRClone);
+        var byteArray = new UTF8Encoding().GetBytes($"{uri.UserName}:{uri.Password}");
+        // The login goes into the header only, not into messages that name the address.
+        uri.UserName = uri.Password = "";
+        _rcloneHttpClient = new HttpClient() { BaseAddress = uri.Uri };
         _rcloneHttpClient.DefaultRequestHeaders.Authorization = 
             new AuthenticationHeaderValue(
                 "Basic", Convert.ToBase64String(byteArray));
@@ -1271,11 +1260,11 @@ public class RCloneService : BackgroundService
     {
         _logger.LogInformation("RCloneService: Backends logging in.");
 
-        if (null == _configManager)
-        {
-            _logger.LogWarning("RCloneService._backendsLoginImpl(): Warning: _configManager == null.");
-        }
-        
+        /*
+         * Only what belongs to the storages of this login may be in there.
+         */
+        _configManager = new();
+
         /*
          * We request backend login from our storages system, which in
          * turn will write the rclone config.
@@ -1288,18 +1277,11 @@ public class RCloneService : BackgroundService
              * Ensure all storage states are created and initialized.
              */
             var ss = await _rcloneStorages.FindStorageState(storage, CancellationToken.None);
-            if (_configManager != null)
-            {
-                _configManager.AddOrUpdateRemote(storage.UriSchema, ss.RCloneParameters);
-            }
-
+            _configManager.AddOrUpdateRemote(storage.UriSchema, ss.RCloneParameters);
         }
 
-        if (_configManager != null)
-        {
-            _logger.LogInformation($"Saving rclone config to {_rcloneConfigFile()}");
-            _configManager.SaveToFile(_rcloneConfigFile());
-        }
+        _logger.LogInformation($"Saving rclone config to {_rcloneConfigFile()}");
+        _configManager.SaveToFile(_rcloneConfigFile());
         
         await _stateMachine!.TransitionAsync(ServiceEvent.BackendsLoggedIn);
     }
@@ -1307,7 +1289,7 @@ public class RCloneService : BackgroundService
     internal async Task _checkRCloneProcessImpl()
     {
         _logger.LogInformation("RCloneService: Checking rclone process.");
-        bool haveRCloneProcess = await _haveRCloneProcess(_rcloneUrl());
+        bool haveRCloneProcess = await _haveRCloneProcess();
         
         if (haveRCloneProcess)
         {
@@ -1326,8 +1308,7 @@ public class RCloneService : BackgroundService
         {
             /*
              * Start rclone process, wait until we can access the rest interface.
-             * With SkipProcessStart we only ever attach to an instance that is
-             * already listening - a test's stub, or an rclone someone else runs.
+             * With SkipProcessStart we only ever talk to RCloneUrl, a test's stub.
              */
             if (_options is { SkipProcessStart: true })
             {
@@ -1344,7 +1325,7 @@ public class RCloneService : BackgroundService
             int nTries = 10;
             while (--nTries > 0)
             {
-                haveRCloneProcess = await _haveRCloneProcess(_rcloneUrl());
+                haveRCloneProcess = await _haveRCloneProcess();
                 if (haveRCloneProcess) break;
                 _logger.LogWarning("RCloneService: waiting for rest interface to become available.");
                 await Task.Delay(1000);
@@ -1565,13 +1546,8 @@ public class RCloneService : BackgroundService
             }
 
             // 2. Kill rclone process
-            if (_processRClone != null && !_processRClone.HasExited)
-            {
-                _logger.LogInformation("RCloneService: Killing rclone process for reauth");
-                _processRClone.Kill();
-                _processRClone.Dispose();
-                _processRClone = null;
-            }
+            _logger.LogInformation("RCloneService: Killing rclone process for reauth");
+            _stopRCloneProcess();
             
             // 3. Dispose HTTP client
             if (_rcloneHttpClient != null)
@@ -2201,12 +2177,7 @@ public class RCloneService : BackgroundService
             }
         }
 
-        if (_processRClone != null)
-        {
-            var processRClone = _processRClone;
-            _processRClone = null;
-            processRClone.Dispose();
-        }
+        _stopRCloneProcess();
 
         if (wasStarted)
         {
@@ -2229,7 +2200,6 @@ public class RCloneService : BackgroundService
 
         _configManager = new();
         EnvironmentDetector.DirectoryExistsOrCreatable(_rcloneConfigDir());
-        _configManager.LoadFromFile(_rcloneConfigFile());
         _configManager.SaveToFile(_rcloneConfigFile());
         
         /*

@@ -47,8 +47,7 @@ public class AgentHostTests
 
         /*
          * _haveRCloneProcess probes with config/listremotes, so its arrival is
-         * proof the agent resolved the configured URL rather than
-         * http://localhost:5572.
+         * proof the agent resolved the configured URL.
          */
         await factory.Stub.WaitForRequestAsync("/config/listremotes");
     }
