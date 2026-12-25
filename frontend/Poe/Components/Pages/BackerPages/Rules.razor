@@ -31,6 +31,7 @@
             <li><strong>Max Destination Age</strong> — How old the backup can get before a new backup is triggered (in seconds).</li>
             <li><strong>Min Retry Time</strong> — Minimum wait time between retry attempts if a backup fails (in seconds).</li>
             <li><strong>Daily Trigger Time</strong> — Preferred time of day to run backups (seconds from midnight, e.g., 7200 = 2:00 AM).</li>
+            <li><strong>Run now</strong> — Starts a job for this one rule at once, for example to repeat a test. If another rule is still writing to its source, the job starts after that one.</li>
         </ul>
         <p class="mt-2 mb-0"><em>Tip: Set Max Destination Age to 86400 (24 hours) for daily backups, or 3600 (1 hour) for hourly backups.</em></p>
     }
@@ -136,6 +137,7 @@ else
                         </div>
                     </div>
                     <div class="rule-card-right">
+                        <button class="btn btn-outline-primary btn-sm" @onclick="() => _onRun(ru)" title="Start a job for this rule now, without waiting for its schedule">▶ Run now</button>
                         <button class="btn-delete" @onclick="() => _onDelete(ru)" title="Delete">🗑️</button>
                     </div>
                     <div class="rule-card-footer">
@@ -156,6 +158,10 @@ else
                         @if (!string.IsNullOrWhiteSpace(ru.Comment))
                         {
                             <div class="rule-card-comment">@ru.Comment</div>
+                        }
+                        @if (_runRuleId == ru.Id)
+                        {
+                            <div class="rule-card-comment" role="status">@_runMessage</div>
                         }
                     </div>
                 </div>
@@ -337,6 +343,10 @@ else
     // The server's validation message for a failed create (400 with a
     // field-naming error, e.g. a mixed-technology pair or a git self-mirror).
     private string? _createError;
+
+    // The answer to "Run now", shown on the card of the rule it was pressed on.
+    private int _runRuleId = -1;
+    private string _runMessage = "";
     private bool _showSuspendModal = false;
     private bool _isSuspending = false;
 
@@ -635,6 +645,22 @@ else
     }
     
     
+    private async Task _onRun(Hannibal.Models.Rule ru)
+    {
+        try
+        {
+            await HannibalServiceClient.RunRuleAsync(ru.Id, CancellationToken.None);
+            _runMessage = "Started. The Jobs page shows the new job.";
+        }
+        catch (Exception e)
+        {
+            _runMessage = e.Message;
+        }
+
+        _runRuleId = ru.Id;
+    }
+
+
     private async Task _onDelete(Hannibal.Models.Rule ru)
     {
         await HannibalServiceClient.DeleteRuleAsync(ru.Id, CancellationToken.None);
