@@ -134,10 +134,8 @@ public class RuleScheduler : BackgroundService, ISchedulerEventPublisher
                     var delay = nextExecuteTime.Value - _timeProvider.GetUtcNow().UtcDateTime;
                     if (delay > TimeSpan.Zero)
                     {
-                        // Cap delay to 24 hours - SemaphoreSlim.WaitAsync only accepts up to ~24.8 days
-                        // and we want to wake up periodically anyway to check for changes
-                        var maxDelay = TimeSpan.FromHours(24);
-                        var actualDelay = delay > maxDelay ? maxDelay : delay;
+                        // Nothing tells us that an agent has gone silent, so look regularly.
+                        var actualDelay = delay > SilentJobs.CheckInterval ? SilentJobs.CheckInterval : delay;
 
                         _logger.LogDebug("Waiting {Delay} until next scheduled rule at {Time}",
                             actualDelay, nextExecuteTime.Value);
@@ -155,6 +153,8 @@ public class RuleScheduler : BackgroundService, ISchedulerEventPublisher
 
                 // Process rules that are ready
                 await ProcessReadyRulesAsync(cancellationToken);
+
+                await FailSilentJobsAsync(cancellationToken);
 
                 // Process pending events
                 await ProcessPendingEventsAsync(cancellationToken);
@@ -572,6 +572,15 @@ public class RuleScheduler : BackgroundService, ISchedulerEventPublisher
 
         // Notify the owner's agents
         await _hannibalHub.NotifyUserAsync(rule.UserId, "NewJobAvailable");
+    }
+
+    private async Task FailSilentJobsAsync(CancellationToken cancellationToken)
+    {
+        using var scope = _serviceScopeFactory.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<HannibalContext>();
+
+        await SilentJobs.FailAsync(
+            context.Jobs, _timeProvider.GetUtcNow().UtcDateTime, _hannibalHub, this, cancellationToken);
     }
 
     /// <summary>

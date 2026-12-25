@@ -34,8 +34,9 @@ namespace Hannibal.IntegrationTests;
 /// background loop only ever performs a real (wall-clock) wait when its
 /// internal <c>_wakeupSignal.WaitAsync(delay, ct)</c> has nothing to wake it -
 /// and that delay is computed from the *fake* clock. Seeding a rule whose next
-/// execution is far in fake-clock future means the loop's real wait is capped
-/// at up to 24h of *wall* time, so nothing can possibly run again before this
+/// execution is far in fake-clock future means the loop really waits for a
+/// minute of *wall* time (<c>SilentJobs.CheckInterval</c>), longer than any test
+/// here, so nothing can possibly run again before this
 /// test process asks it to - "no job before the boundary" is therefore a
 /// structural guarantee, not a race, once <see cref="SchedulerHarness"/> has
 /// finished initializing (observed through the public
@@ -417,7 +418,13 @@ public class SchedulerDeterminismTests : ApiIntegrationTestBase
             await _assertJobCountStaysAsync(ruleCId, expected: 0, window: TimeSpan.FromMilliseconds(500));
 
             // Jump the fake clock well past the anti-starvation threshold and
-            // force another pass.
+            // force another pass. A's agent is alive and has just reported.
+            await using (var context = Fixture.CreateContext())
+            {
+                await context.Jobs.ExecuteUpdateAsync(
+                    s => s.SetProperty(j => j.LastReported, t0 + TimeSpan.FromMinutes(10)));
+            }
+
             harness.Clock.Advance(TimeSpan.FromMinutes(10));
             await harness.WakeAsync();
 
@@ -493,6 +500,74 @@ public class SchedulerDeterminismTests : ApiIntegrationTestBase
         }
 
         await Fixture.ResetAsync();
+    }
+
+    // ------------------------------------------------------------------
+    // BAK-99 - an agent that disappears during a job
+    // ------------------------------------------------------------------
+
+    /// <summary>
+    /// Nobody asks for a job here, the scheduler alone has to notice: the job
+    /// fails, the rule waiting for it runs, and the rule itself is retried after
+    /// its MinRetryTime.
+    /// </summary>
+    [SkippableFact]
+    public async Task SilentJob_Fails_FreesItsDependant_AndIsRetriedAfterMinRetryTime()
+    {
+        Fixture.SkipIfUnavailable();
+        await Fixture.ResetAsync();
+
+        var userId = $"silent-user-{Guid.NewGuid():N}";
+        var t0 = DateTime.UtcNow;
+
+        int ruleAId, ruleCId;
+        await using (var context = Fixture.CreateContext())
+        {
+            var (ruleA, ruleC) = _buildDependentRulePair(context, userId, "silent", TimeSpan.FromDays(1));
+            ruleA.MinRetryTime = TimeSpan.FromMinutes(10);
+            context.Rules.AddRange(ruleA, ruleC);
+            var jobA = _buildJob(userId, "silent-upstream", ruleA, ruleA.SourceEndpoint, ruleA.DestinationEndpoint,
+                Job.JobState.Executing, owner: "switched-off", lastReported: t0);
+            context.Jobs.Add(jobA);
+            context.RuleStates.Add(new RuleState { Rule = ruleA, RecentJob = jobA, ExpiredAfter = t0 });
+            await context.SaveChangesAsync();
+            ruleAId = ruleA.Id;
+            ruleCId = ruleC.Id;
+        }
+
+        await using (var harness = CreateHarness(t0))
+        {
+            await harness.StartAsync();
+
+            harness.Clock.Advance(TimeSpan.FromSeconds(110));
+            await harness.WakeAsync();
+            await _assertStatesStayAsync(ruleAId, Job.JobState.Executing);
+            (await _countJobsForRuleAsync(ruleCId)).Should().Be(0);
+
+            harness.Clock.Advance(TimeSpan.FromSeconds(20));
+            await harness.WakeAsync();
+            await WaitUntilAsync(
+                async () => await _countJobsForRuleAsync(ruleCId) == 1, "the waiting rule was never freed");
+            await _assertStatesStayAsync(ruleAId, Job.JobState.DoneFailure);
+
+            harness.Clock.Advance(TimeSpan.FromMinutes(8));
+            await harness.WakeAsync();
+            await WaitUntilAsync(
+                async () => await _countJobsForRuleAsync(ruleAId) == 2, "the failed rule was never retried");
+            await _assertStatesStayAsync(ruleAId, Job.JobState.DoneFailure, Job.JobState.Ready);
+        }
+
+        await Fixture.ResetAsync();
+    }
+
+    private async Task _assertStatesStayAsync(int ruleId, params Job.JobState[] expected)
+    {
+        for (var end = DateTime.UtcNow.AddMilliseconds(500); DateTime.UtcNow < end; await Task.Delay(25))
+        {
+            await using var context = Fixture.CreateContext();
+            (await context.Jobs.Where(j => j.FromRuleId == ruleId).OrderBy(j => j.Id).Select(j => j.State)
+                .ToListAsync()).Should().Equal(expected);
+        }
     }
 
     // ------------------------------------------------------------------

@@ -10,23 +10,15 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Hannibal.IntegrationTests;
 
 /// <summary>
-/// plan-e2e-test-harness.md Gate 5 AC5 - the server times out silent
-/// jobs. Pins the actual behaviour of <c>_gatherEndpointAccess</c>
-/// (application/Hannibal/Services/HannibalServiceJobs.cs:236-314), which runs
-/// on every <c>AcquireNextJobAsync</c> call and, for the *calling user's own*
-/// Executing jobs, treats any job whose <c>LastReported</c> is more than 120
-/// seconds old (HannibalServiceJobs.cs:243,252-253) as timed out.
+/// plan-e2e-test-harness.md Gate 5 AC5 - the server times out silent jobs.
+/// <c>AcquireNextJobAsync</c> fails the caller's Executing jobs that have not
+/// been reported for 120 seconds (<c>SilentJobs</c>) before it looks which
+/// endpoints are in use. The scheduler does the same on its own, see
+/// <see cref="SchedulerDeterminismTests"/>.
 ///
-/// Contrary to the plan text's "becomes re-acquirable", the code does NOT
-/// return the timed-out job to Ready - it is moved straight to the terminal
-/// state <c>Job.JobState.DoneFailure</c> (HannibalServiceJobs.cs:308,
-/// inside the "if (listTimedOut.Count > 0)" block at :304-311) and is never
-/// considered as an acquisition candidate again. What actually becomes
-/// re-acquirable is not the stale job itself but the *endpoints* it was
-/// holding: because a timed-out job is skipped by the "add to mapStates"
-/// branch entirely (the age check at :253 sends it to listTimedOut instead of
-/// into the Reading/Writing bookkeeping at :258-301), a Ready job on the same
-/// endpoints is no longer blocked by it on the very next acquire call.
+/// The timed-out job does NOT return to Ready, it becomes DoneFailure and is
+/// never handed out again. What becomes available are the *endpoints* it was
+/// holding. Its agent may still come back and keep it.
 ///
 /// This is the contract the upcoming git engine's heartbeat
 /// (plan-git-repo-storage.md §6 "Heartbeat") exists to satisfy: keep
@@ -55,8 +47,7 @@ public class JobTimeoutContractTests : ApiIntegrationTestBase
     /// minutes ago, well past the 120s threshold) sits on the same endpoints
     /// as a second, Ready job for the same user. An acquire call:
     ///  (a) hands out the Ready job - the stale job no longer blocks its
-    ///      endpoints, because _gatherEndpointAccess routes it into
-    ///      listTimedOut instead of into the Reading/Writing map, and
+    ///      endpoints, and
     ///  (b) leaves the stale job's row in the terminal state the code
     ///      actually assigns, Job.JobState.DoneFailure, not Executing and not
     ///      back to Ready.
@@ -99,7 +90,7 @@ public class JobTimeoutContractTests : ApiIntegrationTestBase
             var now = DateTime.UtcNow;
 
             // The stale job: Executing, owned, but silent for 3 minutes -
-            // past the 120s threshold at HannibalServiceJobs.cs:243.
+            // past the 120s threshold.
             var staleJob = new Job
             {
                 UserId = userId, Tag = "timeout-stale", Operation = Rule.RuleOperation.Copy,
@@ -138,8 +129,7 @@ public class JobTimeoutContractTests : ApiIntegrationTestBase
         {
             var staleRow = await context.Jobs.FindAsync(staleJobId);
             staleRow!.State.Should().Be(Job.JobState.DoneFailure,
-                "HannibalServiceJobs.cs:304-311 moves a timed-out job to DoneFailure, " +
-                "not back to Ready - it does not become re-acquirable itself");
+                "a timed-out job does not become re-acquirable itself");
             staleRow.State.Should().NotBe(Job.JobState.Executing);
         }
 
@@ -193,7 +183,7 @@ public class JobTimeoutContractTests : ApiIntegrationTestBase
             var now = DateTime.UtcNow;
 
             // Fresh: Executing, LastReported = now - well under the 120s
-            // threshold, must survive the age check at HannibalServiceJobs.cs:252-253.
+            // threshold.
             var freshJob = new Job
             {
                 UserId = userId, Tag = "timeout-fresh", Operation = Rule.RuleOperation.Copy,
@@ -237,6 +227,99 @@ public class JobTimeoutContractTests : ApiIntegrationTestBase
         }
 
         await Fixture.ResetAsync();
+    }
+
+    /// <summary>
+    /// An agent that comes back with its transfer still running keeps the job,
+    /// as long as no other job of the rule has been taken since.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(null, Job.JobState.Executing, Job.JobState.Executing)]
+    [InlineData(null, Job.JobState.DoneSuccess, Job.JobState.DoneSuccess)]
+    [InlineData(Job.JobState.Ready, Job.JobState.Executing, Job.JobState.Executing)]
+    [InlineData(Job.JobState.Executing, Job.JobState.Executing, Job.JobState.DoneFailure)]
+    [InlineData(Job.JobState.DoneSuccess, Job.JobState.DoneSuccess, Job.JobState.DoneFailure)]
+    public async Task A_late_report_revives_the_job_unless_a_later_one_was_taken(
+        Job.JobState? laterJob, Job.JobState reported, Job.JobState expected)
+    {
+        await ArrangeAsync();
+        var email = UniqueEmail("late-report");
+        using var client = await CreateAuthenticatedClientAsync(email, Password);
+        var (jobId, laterId) = await _seedFailedJobAsync(await _userIdAsync(email), laterJob);
+
+        await _reportAsync(client, jobId, "sleeping-agent", reported);
+
+        await using (var context = Fixture.CreateContext())
+        {
+            (await context.Jobs.FindAsync(jobId))!.State.Should().Be(expected);
+            if (laterJob != null)
+            {
+                (await context.Jobs.FindAsync(laterId))!.State.Should().Be(laterJob, "it belongs to another agent");
+            }
+        }
+
+        if (laterJob == Job.JobState.Ready)
+        {
+            (await _acquireAsync(client, "other-agent")).StatusCode.Should().NotBe(HttpStatusCode.OK,
+                "the later job has to wait until the running transfer has finished");
+        }
+
+        await Fixture.ResetAsync();
+    }
+
+    [SkippableFact]
+    public async Task Only_the_agent_that_had_the_job_can_revive_it()
+    {
+        await ArrangeAsync();
+        var email = UniqueEmail("late-stranger");
+        using var client = await CreateAuthenticatedClientAsync(email, Password);
+        var (jobId, _) = await _seedFailedJobAsync(await _userIdAsync(email), laterState: null);
+
+        await _reportAsync(client, jobId, "some-other-agent", Job.JobState.Executing);
+
+        await using (var context = Fixture.CreateContext())
+        {
+            (await context.Jobs.FindAsync(jobId))!.State.Should().Be(Job.JobState.DoneFailure);
+        }
+
+        await Fixture.ResetAsync();
+    }
+
+    private static async Task _reportAsync(HttpClient client, int jobId, string owner, Job.JobState state)
+        => (await client.PostAsJsonAsync("/api/hannibal/v1/reportJob",
+            new JobStatus { JobId = jobId, Owner = owner, State = state })).EnsureSuccessStatusCode();
+
+    /// <summary>A job as the timeout leaves it, and optionally the rule's next one.</summary>
+    private async Task<(int JobId, int LaterId)> _seedFailedJobAsync(string userId, Job.JobState? laterState)
+    {
+        await using var context = Fixture.CreateContext();
+        var storage = new Storage { UserId = userId, Technology = "local", UriSchema = "disk", IsActive = true };
+        var source = new Endpoint { Name = "from", UserId = userId, Storage = storage, Path = "/a", IsActive = true };
+        var destination = new Endpoint { Name = "to", UserId = userId, Storage = storage, Path = "/b", IsActive = true };
+        var rule = _buildRule(userId, "late-report", source, destination);
+        var now = DateTime.UtcNow;
+
+        async Task<int> addAsync(Job.JobState state, string owner, DateTime lastReported)
+        {
+            var job = new Job
+            {
+                UserId = userId, Tag = "late-report", Operation = Rule.RuleOperation.Copy, FromRule = rule,
+                Owner = owner, State = state, StartFrom = now, EndBy = now.AddDays(1), LastReported = lastReported,
+                SourceEndpoint = source, DestinationEndpoint = destination
+            };
+            context.Jobs.Add(job);
+            await context.SaveChangesAsync();
+            return job.Id;
+        }
+
+        var jobId = await addAsync(Job.JobState.DoneFailure, "sleeping-agent", now.AddMinutes(-3));
+        var laterId = laterState switch
+        {
+            null => 0,
+            Job.JobState.Executing => await addAsync(Job.JobState.Executing, "other-agent", now),
+            _ => await addAsync(laterState.Value, "", now)
+        };
+        return (jobId, laterId);
     }
 
     // ------------------------------------------------------------------
