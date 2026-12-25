@@ -35,7 +35,7 @@ namespace Hannibal.IntegrationTests;
 /// internal <c>_wakeupSignal.WaitAsync(delay, ct)</c> has nothing to wake it -
 /// and that delay is computed from the *fake* clock. Seeding a rule whose next
 /// execution is far in fake-clock future means the loop really waits for a
-/// minute of *wall* time (<c>SilentJobs.CheckInterval</c>), longer than any test
+/// minute of *wall* time (<c>SilentJobCheckInterval</c>), longer than any test
 /// here, so nothing can possibly run again before this
 /// test process asks it to - "no job before the boundary" is therefore a
 /// structural guarantee, not a race, once <see cref="SchedulerHarness"/> has
@@ -509,7 +509,8 @@ public class SchedulerDeterminismTests : ApiIntegrationTestBase
     /// <summary>
     /// Nobody asks for a job here, the scheduler alone has to notice: the job
     /// fails, the rule waiting for it runs, and the rule itself is retried after
-    /// its MinRetryTime.
+    /// its MinRetryTime. The last report is old from the start, as after an outage
+    /// of the server: agents get the usual time to come back.
     /// </summary>
     [SkippableFact]
     public async Task SilentJob_Fails_FreesItsDependant_AndIsRetriedAfterMinRetryTime()
@@ -527,7 +528,7 @@ public class SchedulerDeterminismTests : ApiIntegrationTestBase
             ruleA.MinRetryTime = TimeSpan.FromMinutes(10);
             context.Rules.AddRange(ruleA, ruleC);
             var jobA = _buildJob(userId, "silent-upstream", ruleA, ruleA.SourceEndpoint, ruleA.DestinationEndpoint,
-                Job.JobState.Executing, owner: "switched-off", lastReported: t0);
+                Job.JobState.Executing, owner: "switched-off", lastReported: t0.AddMinutes(-3));
             context.Jobs.Add(jobA);
             context.RuleStates.Add(new RuleState { Rule = ruleA, RecentJob = jobA, ExpiredAfter = t0 });
             await context.SaveChangesAsync();
@@ -550,7 +551,7 @@ public class SchedulerDeterminismTests : ApiIntegrationTestBase
                 async () => await _countJobsForRuleAsync(ruleCId) == 1, "the waiting rule was never freed");
             await _assertStatesStayAsync(ruleAId, Job.JobState.DoneFailure);
 
-            harness.Clock.Advance(TimeSpan.FromMinutes(8));
+            harness.Clock.Advance(TimeSpan.FromMinutes(5));
             await harness.WakeAsync();
             await WaitUntilAsync(
                 async () => await _countJobsForRuleAsync(ruleAId) == 2, "the failed rule was never retried");

@@ -331,7 +331,7 @@ public sealed class GitWorkerService : BackgroundService
     private async Task _runJobAsync(Job job, CancellationTokenSource cts)
     {
         using var heartbeatStop = new CancellationTokenSource();
-        var heartbeatTask = _runHeartbeatLoopAsync(job.Id, cts.Token, heartbeatStop.Token);
+        var heartbeatTask = _runHeartbeatLoopAsync(job.Id, cts, heartbeatStop.Token);
 
         try
         {
@@ -365,8 +365,8 @@ public sealed class GitWorkerService : BackgroundService
         catch (OperationCanceledException) when (cts.IsCancellationRequested)
         {
             // TryAbortJobAsync already reported Cancelled; StopAsync already
-            // reports DoneFailure for everything still running. Either way
-            // the report has already gone out - nothing further to do here.
+            // reports DoneFailure for everything still running. A job that is
+            // no longer ours needs no report - nothing further to do here.
             _logger.LogInformation("GitWorkerService: job {JobId} was cancelled.", job.Id);
         }
         catch (Exception e)
@@ -394,15 +394,22 @@ public sealed class GitWorkerService : BackgroundService
      * own token fires (abort/shutdown) or <paramref name="stopToken"/> does
      * (normal completion, signalled by the caller's finally block).
      */
-    private async Task _runHeartbeatLoopAsync(int jobId, CancellationToken jobToken, CancellationToken stopToken)
+    private async Task _runHeartbeatLoopAsync(int jobId, CancellationTokenSource jobCts, CancellationToken stopToken)
     {
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(jobToken, stopToken);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(jobCts.Token, stopToken);
         try
         {
             while (true)
             {
                 await Task.Delay(_heartbeatInterval, linked.Token);
-                await _reportAsync(jobId, Job.JobState.Executing, CancellationToken.None);
+                var result = await _reportAsync(jobId, Job.JobState.Executing, CancellationToken.None);
+                if (result?.Status == -1 && !stopToken.IsCancellationRequested)
+                {
+                    _logger.LogWarning(
+                        "GitWorkerService: job {JobId} is no longer ours, stopping it. Its repetition may already run.",
+                        jobId);
+                    jobCts.Cancel();
+                }
             }
         }
         catch (OperationCanceledException)
@@ -460,19 +467,20 @@ public sealed class GitWorkerService : BackgroundService
         };
     }
 
-    private async Task _reportAsync(
+    private async Task<Result?> _reportAsync(
         int jobId, Job.JobState state, CancellationToken cancellationToken, bool terminal = false)
     {
         try
         {
             using var scope = _serviceScopeFactory.CreateScope();
             var hannibalService = scope.ServiceProvider.GetRequiredService<IHannibalServiceClient>();
-            await hannibalService.ReportJobAsync(
+            return await hannibalService.ReportJobAsync(
                 new() { JobId = jobId, State = state, Owner = _ownerId, Terminal = terminal }, cancellationToken);
         }
         catch (Exception e)
         {
             _logger.LogWarning(e, "GitWorkerService: failed to report job {JobId} as {State}.", jobId, state);
+            return null;
         }
     }
 

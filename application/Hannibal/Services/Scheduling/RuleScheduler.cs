@@ -61,6 +61,11 @@ public class RuleScheduler : BackgroundService, ISchedulerEventPublisher
     // Short delay for deferred rules (re-check after 30 seconds)
     private static readonly TimeSpan DependencyDeferralDelay = TimeSpan.FromSeconds(30);
 
+    // How long an agent may be silent before its job counts as failed
+    private static readonly TimeSpan SilentJobTimeout = TimeSpan.FromSeconds(120);
+
+    private static readonly TimeSpan SilentJobCheckInterval = TimeSpan.FromMinutes(1);
+
     /// <summary>
     /// ISchedulerEventPublisher.IsAvailable - always true for active scheduler
     /// </summary>
@@ -112,6 +117,8 @@ public class RuleScheduler : BackgroundService, ISchedulerEventPublisher
     {
         _logger.LogInformation("RuleScheduler starting (job creation DISABLED by default)");
 
+        var startedAt = _timeProvider.GetUtcNow().UtcDateTime;
+
         // Initial load of all rules
         await InitializeScheduleAsync(cancellationToken);
 
@@ -135,7 +142,7 @@ public class RuleScheduler : BackgroundService, ISchedulerEventPublisher
                     if (delay > TimeSpan.Zero)
                     {
                         // Nothing tells us that an agent has gone silent, so look regularly.
-                        var actualDelay = delay > SilentJobs.CheckInterval ? SilentJobs.CheckInterval : delay;
+                        var actualDelay = delay > SilentJobCheckInterval ? SilentJobCheckInterval : delay;
 
                         _logger.LogDebug("Waiting {Delay} until next scheduled rule at {Time}",
                             actualDelay, nextExecuteTime.Value);
@@ -146,15 +153,14 @@ public class RuleScheduler : BackgroundService, ISchedulerEventPublisher
                 }
                 else
                 {
-                    // No scheduled rules, wait indefinitely for event
                     _logger.LogDebug("No scheduled rules, waiting for events");
-                    await _wakeupSignal.WaitAsync(cancellationToken);
+                    await _wakeupSignal.WaitAsync(SilentJobCheckInterval, cancellationToken);
                 }
 
                 // Process rules that are ready
                 await ProcessReadyRulesAsync(cancellationToken);
 
-                await FailSilentJobsAsync(cancellationToken);
+                await FailSilentJobsAsync(startedAt, cancellationToken);
 
                 // Process pending events
                 await ProcessPendingEventsAsync(cancellationToken);
@@ -574,13 +580,48 @@ public class RuleScheduler : BackgroundService, ISchedulerEventPublisher
         await _hannibalHub.NotifyUserAsync(rule.UserId, "NewJobAvailable");
     }
 
-    private async Task FailSilentJobsAsync(CancellationToken cancellationToken)
+    /// <summary>
+    /// Fails the jobs whose agent stopped reporting, because its computer was switched
+    /// off or has lost its connection. Without this the rule would never run again: its
+    /// next run is planned when a job ends.
+    /// </summary>
+    private async Task FailSilentJobsAsync(DateTime startedAt, CancellationToken cancellationToken)
     {
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        if (now - startedAt < SilentJobTimeout)
+        {
+            // It was this server that could not be reached. Agents get the time to report.
+            return;
+        }
+
         using var scope = _serviceScopeFactory.CreateScope();
         var context = scope.ServiceProvider.GetRequiredService<HannibalContext>();
+        var lastAccepted = now - SilentJobTimeout;
+        var silent = context.Jobs.Where(j => j.State == Job.JobState.Executing && j.LastReported < lastAccepted);
 
-        await SilentJobs.FailAsync(
-            context.Jobs, _timeProvider.GetUtcNow().UtcDateTime, _hannibalHub, this, cancellationToken);
+        foreach (var job in await silent
+                     .Select(j => new { j.Id, j.UserId, j.FromRuleId })
+                     .ToListAsync(cancellationToken))
+        {
+            // Asks again, the agent may have reported in the meantime.
+            var failed = await silent.Where(j => j.Id == job.Id).ExecuteUpdateAsync(
+                s => s.SetProperty(j => j.State, Job.JobState.DoneFailure), cancellationToken);
+            if (failed == 0)
+            {
+                continue;
+            }
+
+            _logger.LogInformation("Job {JobId} failed, its agent does not report any more", job.Id);
+            await _hannibalHub.NotifyUserAsync(
+                job.UserId, "JobUpdated", job.Id, Job.JobState.DoneFailure.ToString());
+            await _hannibalHub.NotifyUserAsync(job.UserId, "NewJobAvailable");
+            await PublishEventAsync(new JobCompletedEvent
+            {
+                JobId = job.Id,
+                RuleId = job.FromRuleId,
+                FinalState = Job.JobState.DoneFailure
+            });
+        }
     }
 
     /// <summary>

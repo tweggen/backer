@@ -246,9 +246,6 @@ public partial class HannibalService
     public async Task<SortedDictionary<string, EndpointState.AccessState>> 
         _gatherEndpointAccess(string userId)
     {
-        await SilentJobs.FailAsync(
-            _jobsOf(userId), DateTime.UtcNow, _hannibalHub, _schedulerEventPublisher, CancellationToken.None);
-
         SortedDictionary<string, EndpointState.AccessState> mapStates = new();
 
         var myOngoingJobs = await _jobsOf(userId)
@@ -384,7 +381,7 @@ public partial class HannibalService
                 j => j.Id == jobStatus.JobId
                      && (j.State == Job.JobState.Executing
                          || j.State == Job.JobState.DoneFailure && j.Owner != "" && j.Owner == jobStatus.Owner
-                         && !_context.Jobs.Any(later => later.FromRuleId == j.FromRuleId && later.Id > j.Id
+                         && !_jobsOf(_currentUser.Id).Any(later => later.FromRuleId == j.FromRuleId && later.Id > j.Id
                                                         && later.State != Job.JobState.Ready)),
                 cancellationToken);
         if (job != null)

@@ -217,4 +217,35 @@ public class FullLoopTests
 
         job.Should().NotBeNull();
     }
+
+    /// <summary>
+    /// While this agent was away, its job was given up and the repetition went to
+    /// another computer. It must stop its transfer, two of them would write to the
+    /// same destination.
+    /// </summary>
+    [SkippableFact]
+    public async Task ATransferIsStopped_WhenItsJobWasGivenToAnotherAgent()
+    {
+        await using var harness = await ArrangeAsync();
+        harness.Stub.Script.EnqueueStall();
+        var ruleId = await CreateCopyRuleAsync(harness);
+        await harness.Stub.WaitForRequestAsync("/sync/copy", timeout: TimeSpan.FromSeconds(60));
+
+        await harness.WithContextAsync(async context =>
+        {
+            var job = await context.Jobs.SingleAsync(j => j.FromRuleId == ruleId);
+            job.State = Job.JobState.DoneFailure;
+            context.Jobs.Add(new Job
+            {
+                UserId = job.UserId, Tag = job.Tag, Operation = job.Operation, FromRuleId = ruleId,
+                Owner = "another-computer", State = Job.JobState.Executing,
+                StartFrom = job.StartFrom, EndBy = job.EndBy, LastReported = DateTime.UtcNow,
+                SourceEndpointId = job.SourceEndpointId, DestinationEndpointId = job.DestinationEndpointId
+            });
+            return await context.SaveChangesAsync();
+        });
+
+        await harness.Stub.WaitForRequestAsync("/job/stop", timeout: TimeSpan.FromSeconds(30));
+        harness.Stub.RequestsFor("/sync/copy").Should().ContainSingle();
+    }
 }
