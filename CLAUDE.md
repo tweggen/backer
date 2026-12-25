@@ -41,9 +41,9 @@ For this repository specifically:
   stub git process … never started"), and `AC8_LongRunningGitJob_SurvivesThe120sServerTimeout_ViaHeartbeat`
   in `Backer.E2ETests`. Those five are Windows-only by construction, not broken code. Green
   otherwise; all seven suites measured on Linux 2026-12-25 against a local PostgreSQL:
-  `Hannibal.Tests` 144 of 146, `WorkerRClone.Tests` 53 of 54 (the opt-in OneDrive check skips),
-  `Tools.Tests` 9 of 9, `WorkerGit.Tests` 28 of 30 (one skips), `Hannibal.IntegrationTests` 165
-  of 165, `BackerAgent.IntegrationTests` 49 of 52, `Backer.E2ETests` 9 of 10. `Hannibal.IntegrationTests`
+  `Hannibal.Tests` 149 of 151, `WorkerRClone.Tests` 53 of 54 (the opt-in OneDrive check skips),
+  `Tools.Tests` 9 of 9, `WorkerGit.Tests` 28 of 30 (one skips), `Hannibal.IntegrationTests` 174
+  of 174, `BackerAgent.IntegrationTests` 52 of 55, `Backer.E2ETests` 10 of 11. `Hannibal.IntegrationTests`
   and `Backer.E2ETests` skip cleanly with no PostgreSQL — a fully skipped suite also exits 0, so
   confirm they ran before calling integration coverage green.
 - **No CI.** There is no `.github/`, so nothing checks a PR and `NASSAU-PROCESS.md` §9's CI

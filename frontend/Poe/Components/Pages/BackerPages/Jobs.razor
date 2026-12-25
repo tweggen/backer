@@ -36,7 +36,7 @@
             <li><span class="badge bg-warning me-1">DoneWithErrors</span> — Backup completed but some files could not be synced.</li>
             <li><span class="badge bg-danger me-1">DoneFailure</span> — Backup failed (check logs for details).</li>
         </ul>
-        <p class="mt-2 mb-0"><em>This page auto-refreshes when jobs are updated. Use "Clear" to remove completed jobs from the list.</em></p>
+        <p class="mt-2 mb-0"><em>This page auto-refreshes when jobs are updated. "Clear Finished Jobs" removes finished jobs. The latest job of each rule stays, because it decides when the rule runs next.</em></p>
     }
 </div>
 
@@ -83,7 +83,7 @@ else
         }
     </div>
     
-    <button @onclick="_onClearJobs" id="clearJobs" class="btn btn-outline-secondary btn-sm mt-3" title="Remove all completed jobs from the list">Clear Completed Jobs</button>
+    <button @onclick="_onClearJobs" id="clearJobs" class="btn btn-outline-secondary btn-sm mt-3" title="Remove finished jobs, except for the latest one of each rule">Clear Finished Jobs</button>
 }
 
 @code {
@@ -114,7 +114,7 @@ else
     {
         try
         {
-            await HannibalServiceClient.DeleteJobsAsync(CancellationToken.None);
+            await HannibalServiceClient.DeleteFinishedJobsAsync(CancellationToken.None);
             await _loadJobsAsync();
         }
         catch (Exception e)

@@ -13,7 +13,6 @@
 - `CreateRuleAsync()` → publishes `RuleChangedEvent`
 - `UpdateRuleAsync()` → publishes `RuleChangedEvent` (only for meaningful changes)
 - `DeleteRuleAsync()` → publishes `RuleChangedEvent`
-- `DeleteJobsAsync()` → publishes `JobsDeletedEvent`
 - `ReportJobAsync()` → publishes `JobCompletedEvent`
 
 ## Quick Start - Phase 1 (Safe Parallel Deployment)
@@ -126,7 +125,6 @@ Since Phase 1 registered `ISchedulerEventPublisher`, events are already flowing:
 | `RuleChangedEvent` (Updated) | Rule scheduling fields changed | Scheduler recalculates timing |
 | `RuleChangedEvent` (Deleted) | Rule deleted | Scheduler removes from queue |
 | `JobCompletedEvent` | Job finishes (success/failure) | Scheduler recalculates next run |
-| `JobsDeletedEvent` | "Clear Jobs" button clicked | Scheduler reschedules affected rules |
 
 **Note:** Cosmetic changes (Name, Comment) do NOT trigger events.
 
@@ -219,13 +217,6 @@ Check if timing logic matches your expectations.
 - `CreateRuleAsync()` publishes `RuleChangedEvent` after saving
 - Look for: `Rule {RuleId} Created`
 
-### "Clear Jobs doesn't trigger new jobs"
-
-**Check:**
-- `DeleteJobsAsync()` publishes `JobsDeletedEvent`
-- Look for: `Jobs deleted for {Count} rules`
-- Then: `Rescheduling rule {RuleId} after job deletion`
-
 ## Configuration Options
 
 ### appsettings.json (Optional)
@@ -268,5 +259,5 @@ The code is complete with event publishing integrated. Just follow the phases!
 - Phase 1 deployment is **zero risk** (DRY-RUN mode)
 - You can run Phase 1 indefinitely for validation
 - Event publishing is already integrated (no extra code needed)
-- Scheduler reacts immediately to rule changes and job deletions
+- Scheduler reacts immediately to rule changes
 - Performance improvements are substantial (99%+ reduction)

@@ -63,7 +63,7 @@ public partial class HannibalServiceClient
     }
 
 
-    public async Task DeleteJobsAsync(CancellationToken cancellationToken)
+    public async Task DeleteFinishedJobsAsync(CancellationToken cancellationToken)
     {
         var response = await _httpClient.DeleteAsync("/api/hannibal/v1/jobs", cancellationToken);
         response.EnsureSuccessStatusCode();

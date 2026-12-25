@@ -39,33 +39,21 @@ public partial class HannibalService
 
 
 
-    public async Task DeleteJobsAsync(CancellationToken cancellationToken)
+    public async Task DeleteFinishedJobsAsync(CancellationToken cancellationToken)
     {
-        _logger.LogInformation("Delete jobs requested.");
+        _logger.LogInformation("Delete finished jobs requested.");
         await _obtainUser();
 
-        var jobsToDelete = await _jobsOf(_currentUser!.Id)
-            .Include(j => j.FromRule)
-            .ToListAsync(cancellationToken);
-
-        // Collect affected rule IDs before deletion
-        var affectedRuleIds = jobsToDelete
-            .Where(j => j.FromRule != null)
-            .Select(j => j.FromRule!.Id)
-            .Distinct()
-            .ToList();
-
-        _context.Jobs.RemoveRange(jobsToDelete);
-        await _context.SaveChangesAsync(cancellationToken);
-
-        // Notify scheduler about deleted jobs so it can reschedule affected rules
-        if (affectedRuleIds.Count > 0)
-        {
-            await _schedulerEventPublisher.PublishEventAsync(new JobsDeletedEvent
-            {
-                AffectedRuleIds = affectedRuleIds
-            });
-        }
+        /*
+         * The latest job of a rule stays: the scheduler derives the rule's next run
+         * from it, and would start a rule without it at once.
+         */
+        await _jobsOf(_currentUser!.Id)
+            .Where(j => j.State != Job.JobState.Preparing
+                        && j.State != Job.JobState.Ready
+                        && j.State != Job.JobState.Executing
+                        && !_context.RuleStates.Any(rs => rs.RecentJob.Id == j.Id))
+            .ExecuteDeleteAsync(cancellationToken);
     }
 
 
@@ -256,11 +244,7 @@ public partial class HannibalService
     public async Task<SortedDictionary<string, EndpointState.AccessState>> 
         _gatherEndpointAccess(string userId)
     {
-        List<Job> listTimedOut = new();
         SortedDictionary<string, EndpointState.AccessState> mapStates = new();
-
-        var now = DateTime.UtcNow;
-        var timeout = TimeSpan.FromSeconds(120);
 
         var myOngoingJobs = await _jobsOf(userId)
             .Where(j => j.State == Job.JobState.Executing)
@@ -269,65 +253,47 @@ public partial class HannibalService
             .ToListAsync();
         foreach (var job in myOngoingJobs)
         {
-            var age = now - job.LastReported;
-            if (age > timeout)
+            string jobSourceEndpointKey = _endpointKey(job.SourceEndpoint);
+            if (mapStates.TryGetValue(jobSourceEndpointKey, out var sourceState))
             {
-                _logger.LogInformation($"Timing out job {job.Tag}");
-                listTimedOut.Add(job);
+                if (sourceState == EndpointState.AccessState.Writing)
+                {
+                    _logger.LogWarning(
+                        $"Warning: Endpoint {jobSourceEndpointKey} is in use for both reading and writing.");
+                }
+                else
+                {
+                    /*
+                     * In use for reading twice or idle.
+                     */
+                    mapStates[jobSourceEndpointKey] = EndpointState.AccessState.Reading;
+                }
             }
             else
             {
-                string jobSourceEndpointKey = _endpointKey(job.SourceEndpoint);
-                if (mapStates.TryGetValue(jobSourceEndpointKey, out var sourceState))
-                {
-                    if (sourceState == EndpointState.AccessState.Writing)
-                    {
-                        _logger.LogWarning(
-                            $"Warning: Endpoint {jobSourceEndpointKey} is in use for both reading and writing.");
-                    }
-                    else
-                    {
-                        /*
-                         * In use for reading twice or idle.
-                         */
-                        mapStates[jobSourceEndpointKey] = EndpointState.AccessState.Reading;
-                    }
-                }
-                else
-                {
-                    mapStates.Add(jobSourceEndpointKey, EndpointState.AccessState.Reading);
-                }
-            
-
-                string jobDestinationEndpointKey = _endpointKey(job.DestinationEndpoint);
-                if (mapStates.TryGetValue(jobDestinationEndpointKey, out var destState))
-                {
-                    if (destState != EndpointState.AccessState.Idle)
-                    {
-                        _logger.LogWarning($"Warning: Endpoint {jobDestinationEndpointKey} is in use for both {destState.ToString()}.");
-                    }
-                    else
-                    {
-                        /*
-                         * That's ok.
-                         */
-                        mapStates[jobDestinationEndpointKey] = EndpointState.AccessState.Writing;
-                    }
-                }
-                else
-                {
-                    mapStates.Add(jobDestinationEndpointKey, EndpointState.AccessState.Writing);
-                }
+                mapStates.Add(jobSourceEndpointKey, EndpointState.AccessState.Reading);
             }
-        }
+        
 
-        if (listTimedOut.Count > 0)
-        {
-            foreach (var job in listTimedOut)
+            string jobDestinationEndpointKey = _endpointKey(job.DestinationEndpoint);
+            if (mapStates.TryGetValue(jobDestinationEndpointKey, out var destState))
             {
-                job.State = Job.JobState.DoneFailure;
+                if (destState != EndpointState.AccessState.Idle)
+                {
+                    _logger.LogWarning($"Warning: Endpoint {jobDestinationEndpointKey} is in use for both {destState.ToString()}.");
+                }
+                else
+                {
+                    /*
+                     * That's ok.
+                     */
+                    mapStates[jobDestinationEndpointKey] = EndpointState.AccessState.Writing;
+                }
             }
-            await _context.SaveChangesAsync();
+            else
+            {
+                mapStates.Add(jobDestinationEndpointKey, EndpointState.AccessState.Writing);
+            }
         }
 
         return mapStates;
@@ -401,10 +367,21 @@ public partial class HannibalService
         
         await _obtainUser();
 
+        /*
+         * An agent may also return after its job was failed for being silent, for
+         * example from a network outage, with the transfer still running. It then
+         * keeps the job, unless a later job of the rule has already been taken:
+         * otherwise that one would start beside the running transfer.
+         */
         var job = await _jobsOf(_currentUser!.Id)
             .Include(j => j.FromRule)
             .FirstOrDefaultAsync(
-                j => j.State == Job.JobState.Executing && j.Id == jobStatus.JobId, cancellationToken);
+                j => j.Id == jobStatus.JobId
+                     && (j.State == Job.JobState.Executing
+                         || j.State == Job.JobState.DoneFailure && j.Owner != "" && j.Owner == jobStatus.Owner
+                         && !_jobsOf(_currentUser.Id).Any(later => later.FromRuleId == j.FromRuleId && later.Id > j.Id
+                                                        && later.State != Job.JobState.Ready)),
+                cancellationToken);
         if (job != null)
         {
             ruleId = job.FromRule?.Id;
@@ -412,6 +389,7 @@ public partial class HannibalService
             switch (jobStatus.State)
             {
                 case Job.JobState.Executing:
+                    job.State = Job.JobState.Executing;
                     job.LastReported = DateTime.UtcNow;
                     break;
                 

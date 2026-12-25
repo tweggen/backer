@@ -61,6 +61,11 @@ public class RuleScheduler : BackgroundService, ISchedulerEventPublisher
     // Short delay for deferred rules (re-check after 30 seconds)
     private static readonly TimeSpan DependencyDeferralDelay = TimeSpan.FromSeconds(30);
 
+    // How long an agent may be silent before its job counts as failed
+    private static readonly TimeSpan SilentJobTimeout = TimeSpan.FromSeconds(120);
+
+    private static readonly TimeSpan SilentJobCheckInterval = TimeSpan.FromMinutes(1);
+
     /// <summary>
     /// ISchedulerEventPublisher.IsAvailable - always true for active scheduler
     /// </summary>
@@ -112,6 +117,8 @@ public class RuleScheduler : BackgroundService, ISchedulerEventPublisher
     {
         _logger.LogInformation("RuleScheduler starting (job creation DISABLED by default)");
 
+        var startedAt = _timeProvider.GetUtcNow().UtcDateTime;
+
         // Initial load of all rules
         await InitializeScheduleAsync(cancellationToken);
 
@@ -134,10 +141,8 @@ public class RuleScheduler : BackgroundService, ISchedulerEventPublisher
                     var delay = nextExecuteTime.Value - _timeProvider.GetUtcNow().UtcDateTime;
                     if (delay > TimeSpan.Zero)
                     {
-                        // Cap delay to 24 hours - SemaphoreSlim.WaitAsync only accepts up to ~24.8 days
-                        // and we want to wake up periodically anyway to check for changes
-                        var maxDelay = TimeSpan.FromHours(24);
-                        var actualDelay = delay > maxDelay ? maxDelay : delay;
+                        // Nothing tells us that an agent has gone silent, so look regularly.
+                        var actualDelay = delay > SilentJobCheckInterval ? SilentJobCheckInterval : delay;
 
                         _logger.LogDebug("Waiting {Delay} until next scheduled rule at {Time}",
                             actualDelay, nextExecuteTime.Value);
@@ -148,13 +153,14 @@ public class RuleScheduler : BackgroundService, ISchedulerEventPublisher
                 }
                 else
                 {
-                    // No scheduled rules, wait indefinitely for event
                     _logger.LogDebug("No scheduled rules, waiting for events");
-                    await _wakeupSignal.WaitAsync(cancellationToken);
+                    await _wakeupSignal.WaitAsync(SilentJobCheckInterval, cancellationToken);
                 }
 
                 // Process rules that are ready
                 await ProcessReadyRulesAsync(cancellationToken);
+
+                await FailSilentJobsAsync(startedAt, cancellationToken);
 
                 // Process pending events
                 await ProcessPendingEventsAsync(cancellationToken);
@@ -575,6 +581,50 @@ public class RuleScheduler : BackgroundService, ISchedulerEventPublisher
     }
 
     /// <summary>
+    /// Fails the jobs whose agent stopped reporting, because its computer was switched
+    /// off or has lost its connection. Without this the rule would never run again: its
+    /// next run is planned when a job ends.
+    /// </summary>
+    private async Task FailSilentJobsAsync(DateTime startedAt, CancellationToken cancellationToken)
+    {
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        if (now - startedAt < SilentJobTimeout)
+        {
+            // It was this server that could not be reached. Agents get the time to report.
+            return;
+        }
+
+        using var scope = _serviceScopeFactory.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<HannibalContext>();
+        var lastAccepted = now - SilentJobTimeout;
+        var silent = context.Jobs.Where(j => j.State == Job.JobState.Executing && j.LastReported < lastAccepted);
+
+        foreach (var job in await silent
+                     .Select(j => new { j.Id, j.UserId, j.FromRuleId })
+                     .ToListAsync(cancellationToken))
+        {
+            // Asks again, the agent may have reported in the meantime.
+            var failed = await silent.Where(j => j.Id == job.Id).ExecuteUpdateAsync(
+                s => s.SetProperty(j => j.State, Job.JobState.DoneFailure), cancellationToken);
+            if (failed == 0)
+            {
+                continue;
+            }
+
+            _logger.LogInformation("Job {JobId} failed, its agent does not report any more", job.Id);
+            await _hannibalHub.NotifyUserAsync(
+                job.UserId, "JobUpdated", job.Id, Job.JobState.DoneFailure.ToString());
+            await _hannibalHub.NotifyUserAsync(job.UserId, "NewJobAvailable");
+            await PublishEventAsync(new JobCompletedEvent
+            {
+                JobId = job.Id,
+                RuleId = job.FromRuleId,
+                FinalState = Job.JobState.DoneFailure
+            });
+        }
+    }
+
+    /// <summary>
     /// Process all pending events from the channel
     /// </summary>
     private async Task ProcessPendingEventsAsync(CancellationToken cancellationToken)
@@ -606,10 +656,6 @@ public class RuleScheduler : BackgroundService, ISchedulerEventPublisher
                 await HandleJobCompletedAsync(jobEvent, cancellationToken);
                 break;
 
-            case JobsDeletedEvent jobsDeletedEvent:
-                await HandleJobsDeletedAsync(jobsDeletedEvent, cancellationToken);
-                break;
-
             case RuleChangedEvent ruleEvent:
                 await HandleRuleChangedAsync(ruleEvent, cancellationToken);
                 break;
@@ -621,50 +667,6 @@ public class RuleScheduler : BackgroundService, ISchedulerEventPublisher
             default:
                 _logger.LogWarning("Unknown event type: {Type}", evt.GetType().Name);
                 break;
-        }
-    }
-
-    /// <summary>
-    /// Handle jobs deleted event (e.g., "Clear Jobs" button in UI)
-    /// </summary>
-    private async Task HandleJobsDeletedAsync(JobsDeletedEvent evt, CancellationToken cancellationToken)
-    {
-        _logger.LogInformation("Jobs deleted for {Count} rules", evt.AffectedRuleIds.Count);
-
-        using var scope = _serviceScopeFactory.CreateScope();
-        var context = scope.ServiceProvider.GetRequiredService<HannibalContext>();
-
-        // Reschedule all affected rules immediately
-        foreach (var ruleId in evt.AffectedRuleIds)
-        {
-            var rule = await context.Rules.FindAsync(new object[] { ruleId }, cancellationToken);
-            if (rule == null)
-            {
-                _logger.LogWarning("Rule {RuleId} not found after job deletion", ruleId);
-                continue;
-            }
-
-            // Jobs were deleted, so rule state is now "no recent job" - schedule immediately
-            _logger.LogInformation("Rescheduling rule {RuleId} ({RuleName}) after job deletion",
-                ruleId, rule.Name);
-
-            lock (_queueLock)
-            {
-                _rulesWithActiveJobs.Remove(ruleId);
-                _blockedForStarvation.Remove(ruleId);
-            }
-
-            ScheduleRule(ruleId, _timeProvider.GetUtcNow().UtcDateTime, ScheduleReason.ManualTrigger);
-        }
-
-        // Also reschedule any dependent rules that may have been waiting
-        RescheduleDependentRules(evt.AffectedRuleIds);
-
-        // Wake up scheduler to process immediately
-        if (evt.AffectedRuleIds.Count > 0)
-        {
-            try { _wakeupSignal.Release(); }
-            catch (SemaphoreFullException) { }
         }
     }
 
@@ -735,7 +737,7 @@ public class RuleScheduler : BackgroundService, ISchedulerEventPublisher
     }
 
     /// <summary>
-    /// Reschedule rules that depend on the given rules (which just completed or had jobs deleted).
+    /// Reschedule rules that depend on the given rules (which just completed).
     /// Uses ScheduleReason.DependencySatisfied.
     /// </summary>
     private void RescheduleDependentRules(List<int> completedRuleIds)
