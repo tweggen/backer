@@ -1,7 +1,7 @@
 # Make Backer safe for a second user
 
-Status: **proposed 2026-12-25, waiting for the owner's approval.** Nothing here is implemented.
-Reviewed independently in three rounds, GREEN on 2026-12-25.
+Status: **approved by the owner on 2026-12-25, with D1 to D5 as recommended.** Nothing is implemented
+yet. Reviewed independently in three rounds, GREEN on 2026-12-25.
 Tickets: BAK-73, BAK-74, BAK-87, BAK-88. Written against `origin/main` at `5316d73`.
 
 All findings come from reading the code. None was tried against the live server or an installed agent.
@@ -55,9 +55,11 @@ change or delete the other's data, and the agent must not expose its credentials
     The stored ones are written only when a storage is connected, so a new secret on the server does
     not reach existing storages today.
 
-## Decisions for the owner
+## Decisions
 
-| # | Question | Recommendation |
+All five were decided by the owner on 2026-12-25 as recommended.
+
+| # | Question | Decision |
 |---|---|---|
 | D1 | Who may sign up on the live site? | Nobody by default. New setting `Registration:Enabled`, default `false`; switch it on while an invited person signs up, then off. |
 | D2 | What happens to a user's data when the account is deleted? | Delete it in the same transaction. Files already backed up are not touched. |
