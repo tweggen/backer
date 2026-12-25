@@ -68,6 +68,10 @@ Filename: "sc.exe"; Parameters: "delete BackerAgent"; StatusMsg: "Removing Windo
 Type: filesandordirs; Name: "{commonappdata}\Backer\Config\git-cache"
 
 [Code]
+var
+  AgentWasStopped: Boolean;
+  FailedItem: string;
+
 { True when the last non-whitespace character of S is a comma. Written out
   rather than using TrimRight so this works on every Inno version. }
 function EndsWithComma(S: string): Boolean;
@@ -176,13 +180,24 @@ begin
     Result := -1;
 end;
 
-{ Gives everything directly inside Folder the permissions of Folder instead of
-  its own, so that no file of an earlier installation stays readable. /L: a link
-  is changed itself, not what it points to. }
-function InheritPermissions(Folder: string): Boolean;
+{ /L: of a link, change the link itself and not what it points to. }
+function Icacls(Item: string; Params: string): Boolean;
+begin
+  Result := RunTool('icacls.exe', '"' + Item + '" ' + Params + ' /L /Q') = 0;
+  if not Result then
+    FailedItem := Item;
+end;
+
+function TakeOwnership(Item: string): Boolean;
+begin
+  Result := Icacls(Item, '/setowner *S-1-5-32-544') and Icacls(Item, '/reset');
+end;
+
+{ The same for everything directly inside Folder, so that no file of an earlier
+  installation stays readable. }
+function TakeOwnershipInside(Folder: string): Boolean;
 var
   Found: TFindRec;
-  Item: string;
 begin
   Result := True;
   if not FindFirst(Folder + '\*', Found) then
@@ -191,32 +206,59 @@ begin
   try
     repeat
       if (Found.Name <> '.') and (Found.Name <> '..') then
-      begin
-        Item := '"' + Folder + '\' + Found.Name + '"';
-        Result := (RunTool('icacls.exe', Item + ' /setowner *S-1-5-32-544 /L /Q') = 0)
-          and (RunTool('icacls.exe', Item + ' /reset /L /Q') = 0)
-          and Result;
-      end;
+        Result := TakeOwnership(Folder + '\' + Found.Name) and Result;
     until not FindNext(Found);
   finally
     FindClose(Found);
   end;
 end;
 
+{ $400 is FILE_ATTRIBUTE_REPARSE_POINT. }
+function IsNoLink(Path: string): Boolean;
+var
+  Found: TFindRec;
+begin
+  Result := True;
+  if FindFirst(Path, Found) then
+  begin
+    Result := (Found.Attributes and $400) = 0;
+    FindClose(Found);
+  end;
+  if not Result then
+    FailedItem := Path;
+end;
+
 { The configuration holds the user's password and the access to their clouds,
   and by default every user of the computer can read ProgramData. Leaves the
   folder to the service (SYSTEM, S-1-5-18) and to administrators (S-1-5-32-544).
-  By number, because Windows translates the names. }
+  By number, because Windows translates the names.
+
+  Every user could also create things in there until now. A link in place of one
+  of the folders would lead the service, and this setup, to files elsewhere, so
+  that is refused; checked again once nobody else can replace the folders. }
 function RestrictDataFolder(Folder: string): Boolean;
+var
+  Config, Logs: string;
 begin
-  Result := ForceDirectories(Folder)
-    and (RunTool('icacls.exe', '"' + Folder + '" /setowner *S-1-5-32-544 /Q') = 0)
-    and (RunTool('icacls.exe', '"' + Folder + '" /reset /Q') = 0)
-    and (RunTool('icacls.exe', '"' + Folder + '" /inheritance:r'
-           + ' /grant:r *S-1-5-18:(OI)(CI)F *S-1-5-32-544:(OI)(CI)F /Q') = 0)
-    and InheritPermissions(Folder)
-    and InheritPermissions(Folder + '\Config')
-    and InheritPermissions(Folder + '\Logs');
+  Config := Folder + '\Config';
+  Logs := Folder + '\Logs';
+  FailedItem := Folder;
+  Result := IsNoLink(Folder) and IsNoLink(Config) and IsNoLink(Logs)
+    and ForceDirectories(Folder)
+    and TakeOwnership(Folder)
+    and Icacls(Folder, '/inheritance:r /grant:r *S-1-5-18:(OI)(CI)F *S-1-5-32-544:(OI)(CI)F')
+    and TakeOwnershipInside(Folder)
+    and IsNoLink(Folder) and IsNoLink(Config) and IsNoLink(Logs)
+    and TakeOwnershipInside(Config)
+    and TakeOwnershipInside(Logs);
+  if not Result then
+    exit;
+
+  { The service runs scripts from in there, and fetches it again when needed. }
+  if DirExists(Config + '\git-cache') then
+    Result := DelTree(Config + '\git-cache', True, True, True);
+  if not Result then
+    FailedItem := Config + '\git-cache';
 end;
 
 { Before any file is copied. A text returned here stops the setup and is shown. }
@@ -229,17 +271,28 @@ begin
 
   { Unlike sc.exe it waits until the service has stopped. It fails when there is
     none yet, which is fine. }
-  RunTool('net.exe', 'stop BackerAgent');
-
-  { Earlier versions logged the password. }
-  DelTree(DataFolder + '\Logs\*', False, True, False);
+  AgentWasStopped := RunTool('net.exe', 'stop BackerAgent') = 0;
 
   if not RestrictDataFolder(DataFolder) then
   begin
-    RunTool('net.exe', 'start BackerAgent');
-    Result := 'Could not restrict access to ' + DataFolder + '. '
+    Result := 'Could not restrict access to ' + DataFolder + ' because of ' + FailedItem + '. '
       + 'The password of your Backer account would be readable for every user of this computer.';
+    exit;
   end;
+
+  { Earlier versions logged the password. }
+  if not DelTree(DataFolder + '\Logs\*', False, True, False) then
+    SuppressibleMsgBox('Could not delete all old logs in ' + DataFolder + '\Logs.' #13#10
+      + 'They can contain the password of your Backer account. Please delete them yourself.',
+      mbInformation, MB_OK, IDOK);
+end;
+
+{ Also when the setup was cancelled or failed: backups must not stop silently.
+  When the service runs already, this does nothing. }
+procedure DeinitializeSetup();
+begin
+  if AgentWasStopped then
+    RunTool('net.exe', 'start BackerAgent');
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);

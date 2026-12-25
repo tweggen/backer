@@ -56,7 +56,8 @@ Sources are listed lowest to highest precedence:
     - macOS: `/Library/Application Support/Backer/Config`
     - Linux: `/etc/Backer` or `/var/lib/Backer/config`
   - On Windows the installer leaves `%ProgramData%\Backer`, with the configuration and the logs, to
-    the service and to administrators, also when it updates an existing installation
+    the service and to administrators, also when it updates an existing installation. It then also
+    empties the logs and `Config\git-cache`
 - **`Save(TOptions)`**: writes the options wrapped in the section name (e.g. `{"RCloneService": {...}}`) atomically to `config.json`
 - **`Load()`**: reads back what `Save` wrote, without the other sources
 - The `PUT /config` endpoint in `Program.cs` calls `configHelper.Save()` — this is how YourBacker (the desktop app) writes configuration to the agent
@@ -134,7 +135,7 @@ is exempt from the second check. There is no login: every program on this comput
 | `/jobtransfers` | GET | Get current job transfer statistics |
 | `/health` | GET | Health check |
 
-`PUT /config` accepts nothing else: what the agent starts and where it writes its files is not for the desktop control app to decide. Other settings already in `config.json` stay.
+`PUT /config` accepts nothing else: what the agent starts and where it writes its files is not for the desktop control app to decide. Other settings in the `RCloneService` section of `config.json` stay; other sections are lost, as `Save` writes only this one.
 
 ## Key Files
 

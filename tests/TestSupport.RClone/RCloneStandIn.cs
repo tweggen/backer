@@ -8,8 +8,8 @@ namespace TestSupport.RClone;
 /// point <c>RClonePath</c> at <see cref="ExecutablePath"/>.
 ///
 /// <para>Like rclone 1.69.0, checked by hand: the login comes from the
-/// environment unless the command line has one, and the address is printed to
-/// stderr.</para>
+/// environment unless the command line has one, the address is printed to
+/// stderr, and at the log level DEBUG the login as well.</para>
 /// </summary>
 public static class RCloneStandIn
 {
@@ -42,6 +42,12 @@ public static class RCloneStandIn
             Path.Combine(Path.GetDirectoryName(Option("config"))!, "started.json"),
             JsonSerializer.Serialize(new Started(
                 Environment.ProcessId, stub.BaseAddress, args, username, password)));
+
+        if (Option("log-level") == "DEBUG")
+        {
+            await Console.Error.WriteLineAsync(
+                $"DEBUG : Setting --rc-pass \"{password}\" from environment variable RCLONE_RC_PASS=\"{password}\"");
+        }
 
         await Console.Error.WriteLineAsync($"INFO  : Using --user {username} --pass XXXX as authenticated user");
         await Console.Error.WriteLineAsync($"NOTICE: Serving remote control on {stub.BaseAddress}/");

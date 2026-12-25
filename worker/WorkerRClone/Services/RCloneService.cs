@@ -962,16 +962,25 @@ public class RCloneService : BackgroundService
     }
 
 
-    private async void _readPrintLog(StreamReader readerStdErr, CancellationToken cancellationToken)
+    private async void _readPrintLog(StreamReader readerStdErr, string password, CancellationToken cancellationToken)
     {
-        while (await readerStdErr.ReadLineAsync(cancellationToken) is { } message)
+        while (await readerStdErr.ReadLineAsync(cancellationToken) is { } line)
         {
+            var message = _withoutPassword(line, password);
             _logger.LogInformation($"rclone: {message}");
 
             _handleStderrLine(message);
         }
         _logger.LogInformation("rclone terminates.");
     }
+
+
+    /**
+     * At the log level DEBUG, rclone prints the settings it takes from its
+     * environment, its login included.
+     */
+    private static string _withoutPassword(string line, string password)
+        => line.Replace(password, "XXXX");
 
 
     /**
@@ -1067,7 +1076,7 @@ public class RCloneService : BackgroundService
                 throw new InvalidOperationException($"rclone did not start with the expected output but {strErrorOutput}");
             }
 
-            strErrorOutput += output + "\n";
+            strErrorOutput += _withoutPassword(output, password) + "\n";
             Match match = reUrl.Match(output);
             if (match.Success)
             {
@@ -1079,7 +1088,7 @@ public class RCloneService : BackgroundService
             }
         }
 
-        _ = Task.Run(() => _readPrintLog(reader, cancellationToken));
+        _ = Task.Run(() => _readPrintLog(reader, password, cancellationToken));
     }
 
 

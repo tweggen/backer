@@ -216,7 +216,7 @@ public class AgentHardeningTests
                 _startAStandIn(options);
                 options.BackerUsername = user;
                 options.BackerPassword = password;
-                options.RCloneOptions = $"--rc-user \"who\" --rc-pass \"{legacyLogin}\" rcd";
+                options.RCloneOptions = $"--log-level DEBUG --rc-user \"who\" --rc-pass \"{legacyLogin}\" rcd";
             },
             ConfigureServices = services => _answerTokenRequests(services, dropbox, Secret, out _)
         });

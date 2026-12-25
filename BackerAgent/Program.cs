@@ -359,7 +359,7 @@ app.MapPut("/config", async (
     }
 
     /*
-     * Everything else in config.json stays as it is.
+     * The other settings of the agent in config.json stay as they are.
      */
     var stored = configHelper.Load();
 
