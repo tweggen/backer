@@ -9,14 +9,21 @@ public partial class HannibalService
     private static readonly Regex _gitOwnerRepoPathPattern = new(@"^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$", RegexOptions.Compiled);
 
     /**
-     * Only git endpoints are validated - endpoints of every other technology
-     * keep their historical free-text behaviour (plan-git-repo-storage.md
-     * Gate A). Path becomes part of a filesystem cache path and, for URL
-     * hosts, an "owner/repo" pair sent to a forge, so both need policing here
-     * rather than left to the git worker to discover at run time.
+     * Only git endpoints and those below the base path of a local storage are
+     * validated - all others keep their historical free-text behaviour
+     * (plan-git-repo-storage.md Gate A). The Path of a git endpoint becomes
+     * part of a filesystem cache path and, for URL hosts, an "owner/repo" pair
+     * sent to a forge, so both need policing here rather than left to the git
+     * worker to discover at run time.
      */
     private static void _validateEndpoint(Storage storage, string path)
     {
+        if (storage.Technology == LocalStorage.Technology)
+        {
+            _throwOnError(LocalStorage.EndpointPathError(storage.Host, path));
+            return;
+        }
+
         if (storage.Technology != "git")
         {
             return;

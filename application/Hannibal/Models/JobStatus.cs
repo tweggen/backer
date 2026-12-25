@@ -24,8 +24,8 @@ public class JobStatus
      * so RuleScheduler schedules the rule's next job per
      * ScheduleCalculator's MinRetryTime path instead of the job spinning
      * back through acquisition seconds later. Set by an engine when a
-     * tripped safety guard (not an ordinary transient failure) produced the
-     * DoneFailure. Additive and wire-compatible: it defaults to false, so an
+     * tripped safety guard or paths it refuses (LocalStorageException), not
+     * an ordinary transient failure, produced the DoneFailure. Additive and wire-compatible: it defaults to false, so an
      * older agent that never sends it keeps today's retry-requeue behaviour
      * for every other JobState it is simply ignored.
      */

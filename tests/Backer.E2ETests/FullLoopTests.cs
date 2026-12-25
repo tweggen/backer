@@ -37,10 +37,12 @@ public class FullLoopTests
     private static async Task<int> CreateCopyRuleAsync(
         FullLoopHarness harness,
         string sourcePath = "Documents/Work",
-        string destinationPath = "Backups/Daily")
+        string destinationPath = "Backups/Daily",
+        string sourceBasePath = "",
+        string destinationBasePath = "")
     {
-        var source = await CreateStorageAsync(harness, "e2esource");
-        var destination = await CreateStorageAsync(harness, "e2edest");
+        var source = await CreateStorageAsync(harness, "e2esource", sourceBasePath);
+        var destination = await CreateStorageAsync(harness, "e2edest", destinationBasePath);
 
         var sourceEndpoint = await CreateEndpointAsync(harness, source, sourcePath);
         var destinationEndpoint = await CreateEndpointAsync(harness, destination, destinationPath);
@@ -64,7 +66,8 @@ public class FullLoopTests
         return created!.Id;
     }
 
-    private static async Task<int> CreateStorageAsync(FullLoopHarness harness, string uriSchema)
+    private static async Task<int> CreateStorageAsync(
+        FullLoopHarness harness, string uriSchema, string basePath)
     {
         var response = await harness.Client.PostAsJsonAsync(
             "/api/hannibal/v1/storages",
@@ -72,6 +75,7 @@ public class FullLoopTests
             {
                 Technology = "local",
                 UriSchema = uriSchema,
+                Host = basePath,
                 IsActive = true
             });
 
@@ -125,6 +129,24 @@ public class FullLoopTests
         job.Operation.Should().Be(Rule.RuleOperation.Copy);
         job.Owner.Should().BeEmpty(
             "ReportJobAsync releases the job when it completes (HannibalServiceJobs.cs:376-377)");
+    }
+
+    /// <summary>
+    /// BAK-97: the paths of endpoints are relative to the base path of their
+    /// local storage. <c>LocalStorageTests</c> has the other forms of paths.
+    /// </summary>
+    [SkippableFact]
+    public async Task TheBasePathOfALocalStorage_IsPartOfWhatRcloneGets()
+    {
+        await using var harness = await ArrangeAsync();
+
+        await CreateCopyRuleAsync(
+            harness, "Fotos 2024/Äpfel", "Backups/Daily", "/srv/Büro Daten/", "/mnt/backup");
+
+        var copy = await harness.Stub.WaitForRequestAsync("/sync/copy", timeout: TimeSpan.FromSeconds(60));
+
+        copy.GetString("srcFs").Should().Be("e2esource:/srv/Büro Daten/Fotos 2024/Äpfel");
+        copy.GetString("dstFs").Should().Be("e2edest:/mnt/backup/Backups/Daily");
     }
 
     /// <summary>

@@ -112,6 +112,17 @@ public class AgentCapabilitiesTests
         // some future/unknown token. The known engine must not be discarded.
         AgentCapabilities.Parse("git,bogus").Should().BeEquivalentTo(new[] { JobEngine.Git });
     }
+
+    [Theory]
+    [InlineData("rclone,local-base-path", true)]
+    [InlineData("rclone", false)]
+    [InlineData("git", false)]
+    [InlineData("use_me", false)]
+    [InlineData(null, false)]
+    public void KnowsLocalBasePath_OnlyIfTheAgentSaysSo(string? capabilities, bool expected)
+    {
+        AgentCapabilities.KnowsLocalBasePath(capabilities).Should().Be(expected);
+    }
 }
 
 /// <summary>

@@ -30,22 +30,4 @@ public class LocalProvider : StorageProviderBase
 
         return Task.FromResult(parameters);
     }
-
-    /// <inheritdoc />
-    public override ValidationResult Validate(Storage storage)
-    {
-        var baseResult = base.Validate(storage);
-        if (!baseResult.IsValid) return baseResult;
-
-        // For local storage, the UriSchema should be a valid local path
-        var path = storage.UriSchema;
-        
-        // Basic validation - more thorough validation would check if path exists
-        if (path.Contains(".."))
-        {
-            return ValidationResult.Failure("Local path should not contain '..'");
-        }
-
-        return ValidationResult.Success();
-    }
 }

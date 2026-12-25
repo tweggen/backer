@@ -26,7 +26,7 @@
             <li><strong>Cloud Storage</strong> (OneDrive, Dropbox, Google Drive) — Create a storage entry with your email, then click "Authenticate" to connect your account via OAuth.</li>
             <li><strong>Nextcloud / ownCloud</strong> — Enter your server URL, username, and an <em>App Password</em> (recommended for security). Go to Settings → Security → Devices & sessions to create one.</li>
             <li><strong>Network Shares</strong> (SMB/CIFS) — Create one Storage entry per server + username combination. The actual share names and folder paths are specified later when creating Endpoints.</li>
-            <li><strong>Local Storage</strong> — Access folders directly on the backup agent's machine.</li>
+            <li><strong>Local Storage</strong> — Access folders directly on the backup agent's machine. Give it a name and a base path, such as <code>D:/Data</code> on Windows or <code>/srv/data</code> on Linux; the paths of its endpoints are relative to the base path.</li>
             <li><strong>Networks</strong> — Optionally specify which networks this storage is available on (useful for SMB shares only accessible from certain locations).</li>
         </ul>
         <hr>
@@ -87,6 +87,14 @@ else
                             </div>
                         </div>
                     }
+                    else if (sto.Technology == LocalStorage.Technology)
+                    {
+                        <div class="form-group">
+                            <label>Base Path</label>
+                            <InputText class="form-control" @bind-Value="_editingStorage.Host" placeholder="D:/Data or /srv/data"/>
+                            <small class="form-text text-muted">The paths of all endpoints of this storage are relative to it. If it is empty, they start at the root (on Windows, normally that of drive C:). Once set, it can be changed but not removed. An agent that is too old for base paths gets no jobs of a storage with one: update the agent first.</small>
+                        </div>
+                    }
                     else
                     {
                         <div class="form-group">
@@ -98,6 +106,12 @@ else
                         <label>Networks</label>
                         <InputText class="form-control" @bind-Value="_editingStorage.Networks" placeholder="optional"/>
                     </div>
+                    @if (!string.IsNullOrEmpty(_editError))
+                    {
+                        <div class="alert alert-danger" role="alert">
+                            @_editError
+                        </div>
+                    }
                     <div class="storage-card-edit-actions">
                         <button class="btn-cancel" @onclick="_onEditStorageCancel">Cancel</button>
                         <button class="btn-save" @onclick="_onEditStorageSubmit">Save</button>
@@ -118,6 +132,10 @@ else
                         {
                             <div class="storage-card-details">@sto.Host@(sto.Port.HasValue ? $":{sto.Port}" : "")</div>
                             <div class="storage-card-account">@(string.IsNullOrWhiteSpace(sto.Domain) ? sto.Username : $"{sto.Domain}\\{sto.Username}")</div>
+                        }
+                        else if (sto.Technology == LocalStorage.Technology)
+                        {
+                            <div class="storage-card-details">@(sto.Host == "" ? "No base path: paths start at the root" : sto.Host)</div>
                         }
                         else
                         {
@@ -141,6 +159,17 @@ else
                             else
                             {
                                 <span class="badge bg-warning">Incomplete</span>
+                            }
+                        }
+                        else if (sto.Technology == LocalStorage.Technology)
+                        {
+                            @if (LocalStorage.NameError(sto.UriSchema) == null)
+                            {
+                                <span class="badge bg-success">Configured</span>
+                            }
+                            else
+                            {
+                                <span class="badge bg-warning">Please change the name</span>
                             }
                         }
                         else
@@ -294,12 +323,17 @@ else
                                     </div>
                                 }
                             }
-                            else if (_newStorage.Technology == "local")
+                            else if (_newStorage.Technology == LocalStorage.Technology)
                             {
                                 <div class="mb-3">
-                                    <label for="urischema" class="form-label">Base Path:</label>
-                                    <InputText id="urischema" placeholder="/path/to/folder" class="form-control" @bind-Value="_newStorage.UriSchema"/>
-                                    <small class="form-text text-muted">Base folder path on the agent machine</small>
+                                    <label for="urischema" class="form-label">Storage Name: <span class="text-danger">*</span></label>
+                                    <InputText id="urischema" placeholder="e.g., my-computer" class="form-control" @bind-Value="_newStorage.UriSchema"/>
+                                    <small class="form-text text-muted">A unique identifier for this storage, not a path: letters, digits, spaces and _ - . + @@</small>
+                                </div>
+                                <div class="mb-3">
+                                    <label for="host" class="form-label">Base Path: <span class="text-danger">*</span></label>
+                                    <InputText id="host" placeholder="D:/Data or /srv/data" class="form-control" @bind-Value="_newStorage.Host"/>
+                                    <small class="form-text text-muted">Complete path of a folder on the agent machine, e.g. D:/Data or C:/Users/Anna on Windows, /srv/data or /home/anna on Linux. The paths of the endpoints are relative to it. An agent that is too old for base paths gets no jobs of this storage: update the agent first.</small>
                                 </div>
                             }
                             else
@@ -360,6 +394,9 @@ else
     // The server's validation message for a failed create - the Api answers
     // 400 with a field-naming error the user is meant to read and act on.
     private string? _createError;
+
+    // The same for a failed edit.
+    private string? _editError;
     private string? _oauthError = null;
 
     private int _editingStorageId { get; set; } = -1;
@@ -528,6 +565,7 @@ else
     
     private async Task _onEdit(Storage? sto)
     {
+        _editError = null;
         if (sto != null)
         {
             _editingStorageId = sto.Id;
@@ -589,8 +627,17 @@ else
                 }
             }
             
-            await HigginsServiceClient.UpdateStorageAsync(_editingStorage.Id, _editingStorage, CancellationToken.None);
-            
+            try
+            {
+                await HigginsServiceClient.UpdateStorageAsync(_editingStorage.Id, _editingStorage, CancellationToken.None);
+            }
+            catch (Exception e)
+            {
+                // Stay open and show the server's message.
+                _editError = e.Message;
+                return;
+            }
+
             // Refresh the list
             await _rereadStorages();
         }
@@ -666,12 +713,21 @@ else
                     }
                 }
             }
-            else if (_newStorage.Technology == "local")
+            else if (_newStorage.Technology == LocalStorage.Technology)
             {
                 // Validate local storage
-                if (string.IsNullOrWhiteSpace(_newStorage.UriSchema))
+                if (LocalStorage.NameError(_newStorage.UriSchema) is { } nameError)
                 {
-                    _customValidator.AddError(nameof(_newStorage.UriSchema), "Base path is required for local storage");
+                    _customValidator.AddError(nameof(_newStorage.UriSchema), nameError);
+                }
+
+                if (string.IsNullOrWhiteSpace(_newStorage.Host))
+                {
+                    _customValidator.AddError(nameof(_newStorage.Host), "Base path is required for local storage");
+                }
+                else if (LocalStorage.BasePathError(_newStorage.Host) is { } basePathError)
+                {
+                    _customValidator.AddError(nameof(_newStorage.Host), basePathError);
                 }
             }
             else if (RequiresOAuth(_newStorage.Technology))

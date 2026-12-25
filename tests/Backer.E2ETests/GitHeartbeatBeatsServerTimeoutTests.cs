@@ -144,7 +144,6 @@ public class GitHeartbeatBeatsServerTimeoutTests
          */
         var rivalAcquire = await harness.Client.PostAsJsonAsync(AcquireRoute, new AcquireParams
         {
-            Username = "",
             Capabilities = "git",
             Owner = "rival-git-agent",
             Networks = ""

@@ -57,6 +57,12 @@ public partial class HannibalService
                 $"UriSchema '{uriSchema}' must match ^[a-z0-9][a-z0-9_-]*$ for a git storage.");
         }
 
+        await _requireUnusedNameAsync(uriSchema, userId, excludeId, cancellationToken);
+    }
+
+    private async Task _requireUnusedNameAsync(
+        string uriSchema, string userId, int? excludeId, CancellationToken cancellationToken)
+    {
         var collision = await _storagesOf(userId).AnyAsync(
             s => (!excludeId.HasValue || s.Id != excludeId.Value)
                  && s.UriSchema.ToLower() == uriSchema.ToLower(),
@@ -64,7 +70,51 @@ public partial class HannibalService
         if (collision)
         {
             throw new ArgumentException(
-                $"UriSchema '{uriSchema}' is already used by another storage of this user.");
+                $"The name (UriSchema) '{uriSchema}' is already used by another storage of this user.");
+        }
+    }
+
+    /**
+     * A storage that keeps its name and base path is not checked: the web page
+     * used to ask for a path where the name belongs, and such a storage must
+     * stay editable.
+     *
+     * The name has to be unique because an exported configuration refers to a
+     * storage by its name. With two of the same name, an import would put the
+     * endpoints of one below the base path of the other.
+     */
+    private async Task _validateLocalStorageAsync(
+        Storage storage, Storage? existing, string userId, CancellationToken cancellationToken)
+    {
+        if (storage.Technology != LocalStorage.Technology)
+        {
+            return;
+        }
+
+        if (existing?.Technology == LocalStorage.Technology
+            && existing.UriSchema == storage.UriSchema
+            && existing.Host == storage.Host)
+        {
+            return;
+        }
+
+        if (existing != null && LocalStorage.HasBasePath(existing) && storage.Host == "")
+        {
+            // The endpoints would suddenly start at the root, where a Sync could empty a whole drive.
+            throw new ArgumentException(
+                "The base path cannot be removed. If the paths shall start at the root, enter / on Linux or C:/ on Windows.");
+        }
+
+        _throwOnError(LocalStorage.NameError(storage.UriSchema));
+        _throwOnError(LocalStorage.BasePathError(storage.Host));
+        await _requireUnusedNameAsync(storage.UriSchema, userId, existing?.Id, cancellationToken);
+    }
+
+    private static void _throwOnError(string? error)
+    {
+        if (error != null)
+        {
+            throw new ArgumentException(error);
         }
     }
 
@@ -110,6 +160,7 @@ public partial class HannibalService
 
         await _validateStorageAsync(
             storage.Technology, storage.Host, storage.UriSchema, storage.UserId, null, cancellationToken);
+        await _validateLocalStorageAsync(storage, null, storage.UserId, cancellationToken);
 
         await _context.Storages.AddAsync(storage, cancellationToken);
         await _context.SaveChangesAsync(cancellationToken);
@@ -193,6 +244,7 @@ public partial class HannibalService
         await _validateStorageAsync(
             updatedStorage.Technology, updatedStorage.Host, updatedStorage.UriSchema, storage.UserId, id,
             cancellationToken);
+        await _validateLocalStorageAsync(updatedStorage, storage, storage.UserId, cancellationToken);
 
         // Track if tokens changed for reauthentication notification.
         // Note that clearing a previously set token (OAuth2 disconnect) counts

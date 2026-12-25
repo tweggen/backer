@@ -113,7 +113,7 @@ public class OAuth2ClientFactoryTests
             // Typical personal Microsoft account: no givenName, no surname, mail null.
             .RespondTo(UserInfoFragment, HttpStatusCode.OK,
                 """
-                {"@odata.context":"https://graph.microsoft.com/v1.0/$metadata#users/$entity","id":"deadbeef","businessPhones":[],"displayName":"Timo W","jobTitle":null,"mail":null,"mobilePhone":null,"officeLocation":null,"preferredLanguage":null,"userPrincipalName":"timo@outlook.com"}
+                {"@odata.context":"https://graph.microsoft.com/v1.0/$metadata#users/$entity","id":"deadbeef","businessPhones":[],"displayName":"Timo W","jobTitle":null,"mail":null,"mobilePhone":null,"officeLocation":null,"preferredLanguage":null,"userPrincipalName":"somebody@example.com"}
                 """);
 
         var client = _createOnedriveClient(transport);
@@ -126,7 +126,7 @@ public class OAuth2ClientFactoryTests
         userInfo.FirstName.Should().Be("Timo W");
         userInfo.LastName.Should().BeEmpty();
         // "mail" is null on MSA accounts, so userPrincipalName is used.
-        userInfo.Email.Should().Be("timo@outlook.com");
+        userInfo.Email.Should().Be("somebody@example.com");
     }
 
 

@@ -41,9 +41,9 @@ For this repository specifically:
   stub git process … never started"), and `AC8_LongRunningGitJob_SurvivesThe120sServerTimeout_ViaHeartbeat`
   in `Backer.E2ETests`. Those five are Windows-only by construction, not broken code. Green
   otherwise; all seven suites measured on Linux 2026-12-25 against a local PostgreSQL:
-  `Hannibal.Tests` 92 of 94, `WorkerRClone.Tests` 53 of 54 (the opt-in OneDrive check skips),
-  `Tools.Tests` 9 of 9, `WorkerGit.Tests` 28 of 30 (one skips), `Hannibal.IntegrationTests` 151
-  of 151, `BackerAgent.IntegrationTests` 47 of 50, `Backer.E2ETests` 9 of 10. `Hannibal.IntegrationTests`
+  `Hannibal.Tests` 162 of 164, `WorkerRClone.Tests` 53 of 54 (the opt-in OneDrive check skips),
+  `Tools.Tests` 9 of 9, `WorkerGit.Tests` 28 of 30 (one skips), `Hannibal.IntegrationTests` 174
+  of 174, `BackerAgent.IntegrationTests` 54 of 57, `Backer.E2ETests` 10 of 11. `Hannibal.IntegrationTests`
   and `Backer.E2ETests` skip cleanly with no PostgreSQL — a fully skipped suite also exits 0, so
   confirm they ran before calling integration coverage green.
 - **No CI.** There is no `.github/`, so nothing checks a PR and `NASSAU-PROCESS.md` §9's CI
@@ -197,7 +197,11 @@ dotnet publish YourBacker\YourBacker.csproj  -c Release -r win-x64
 - **Rule**: Defines what to backup (source/destination endpoints, schedule)
 - **Job**: A single execution instance of a Rule
 - **Storage**: Cloud or local storage configuration (credentials, provider type)
-- **Endpoint**: A specific path within a Storage
+  - `UriSchema` is its name, and that of the rclone remote, never a path. A **local** storage has its
+    base path in `Host`; without one, paths start at the root. The rules for both, and the uri that
+    rclone gets, are in `LocalStorage` (`application/Hannibal/Models/`), used by server, Poe and agent.
+    Only agents with the capability `local-base-path` get jobs with a base path
+- **Endpoint**: A specific path within a Storage, relative to the base path of a local one
 - **RuleScheduler**: Event-driven scheduler that creates Jobs from Rules
 
 ## Authentication

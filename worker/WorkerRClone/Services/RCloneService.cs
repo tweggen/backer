@@ -753,7 +753,15 @@ public class RCloneService : BackgroundService
         Hannibal.Models.Endpoint endpoint,
         CancellationToken cancellationToken)
     {
-        string uri = $"{endpoint.Storage.UriSchema}:/{endpoint.Path}";
+        Storage storage = endpoint.Storage;
+        string uri = LocalStorage.RCloneUri(storage, endpoint.Path);
+
+        if (LocalStorage.HasBasePath(storage)
+            && LocalStorage.IsWindowsBasePath(storage.Host) != OperatingSystem.IsWindows())
+        {
+            throw new LocalStorageException($"The base path '{storage.Host}' of the storage '{storage.UriSchema}' is not one of this computer.");
+        }
+
         EndpointState es = new()
         {
             Endpoint = endpoint,
@@ -897,8 +905,7 @@ public class RCloneService : BackgroundService
                 job = await hannibalService.AcquireNextJobAsync(
                     new()
                     {
-                        Username = "timo.weggen@gmail.com",
-                        Capabilities = "rclone",
+                        Capabilities = $"rclone,{AgentCapabilities.LocalBasePath}",
                         Owner = _ownerId,
                         Networks = _networkIdentifier?.GetCurrentNetwork() ?? "Unknown"
                     },
@@ -939,7 +946,10 @@ public class RCloneService : BackgroundService
                 using var scope = _serviceScopeFactory.CreateScope();
                 var hannibalService = scope.ServiceProvider.GetRequiredService<IHannibalServiceClient>();
                 var reportRes = await hannibalService.ReportJobAsync(new()
-                    { JobId = job.Id, State = Job.JobState.DoneFailure, Owner = _ownerId },
+                    {
+                        JobId = job.Id, State = Job.JobState.DoneFailure, Owner = _ownerId,
+                        Terminal = e is LocalStorageException
+                    },
                     cancellationToken);
             }
 

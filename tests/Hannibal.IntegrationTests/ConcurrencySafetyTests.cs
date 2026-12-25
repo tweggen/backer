@@ -547,7 +547,6 @@ public class ConcurrencySafetyTests : ApiIntegrationTestBase
     {
         var acquireParams = new AcquireParams
         {
-            Username = "concurrency-test-agent",
             Capabilities = capabilities,
             Owner = owner,
             Networks = networks
