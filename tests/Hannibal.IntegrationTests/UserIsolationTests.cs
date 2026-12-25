@@ -172,6 +172,9 @@ public class UserIsolationTests : ApiIntegrationTestBase
         ["GET " + V1 + "/rule-states"] = async w =>
             (await w.IdsAsync(V1 + "/rule-states", "ruleId")).Should().Equal(w.Bravo.RuleId),
 
+        ["POST " + V1 + "/rules/{id}/run"] = w => w.SameAsUnknownAsync(
+            HttpMethod.Post, V1 + "/rules/{0}/run", w.Alpha.RuleId),
+
         ["GET " + V1 + "/jobs"] = async w =>
             (await w.IdsAsync(V1 + "/jobs")).Should().BeEquivalentTo(w.Bravo.JobIds),
 

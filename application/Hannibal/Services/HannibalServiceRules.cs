@@ -230,6 +230,38 @@ public partial class HannibalService
     }
 
 
+    public async Task RunRuleAsync(int ruleId, CancellationToken cancellationToken)
+    {
+        await _obtainUser();
+
+        if (!await _rulesOf(_currentUser!.Id).AnyAsync(r => r.Id == ruleId, cancellationToken))
+        {
+            throw new KeyNotFoundException($"No rule found for id {ruleId}");
+        }
+
+        /*
+         * The scheduler derives the next run from the most recent job. Without a
+         * state the rule counts as never run and is due at once, even if it first
+         * has to wait for another rule or the server restarts. Checking and
+         * deleting is one statement, because the scheduler may be creating a job
+         * for this very rule.
+         */
+        var states = _ruleStatesOf(_currentUser.Id).Where(rs => rs.RuleId == ruleId);
+        await states
+            .Where(rs => rs.RecentJob.State != Job.JobState.Preparing
+                         && rs.RecentJob.State != Job.JobState.Ready
+                         && rs.RecentJob.State != Job.JobState.Executing)
+            .ExecuteDeleteAsync(cancellationToken);
+
+        if (await states.AnyAsync(cancellationToken))
+        {
+            throw new InvalidOperationException("A job of this rule is already waiting or running.");
+        }
+
+        await _schedulerEventPublisher.PublishEventAsync(new ManualTriggerEvent { RuleId = ruleId });
+    }
+
+
     public class RuleStateDto
     {
         public int RuleId { get; set; }

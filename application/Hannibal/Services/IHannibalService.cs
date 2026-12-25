@@ -119,6 +119,14 @@ public interface IHannibalService
         int ruleId,
         CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Make the rule due right now, as if it had never run.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">A job of this rule is waiting or running.</exception>
+    public Task RunRuleAsync(
+        int ruleId,
+        CancellationToken cancellationToken);
+
     #endregion
     
     #region Jobs
