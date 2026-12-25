@@ -8,12 +8,8 @@ public partial class HannibalService
     public async Task DeleteUserAsync(string userId, CancellationToken cancellationToken)
     {
         await _obtainUser();
-        if (null == _currentUser)
-        {
-            throw new UnauthorizedAccessException("The user of this token does not exist.");
-        }
 
-        if (_currentUser.Id != userId)
+        if (_currentUser!.Id != userId)
         {
             throw new KeyNotFoundException($"No user found with id {userId}.");
         }
@@ -26,16 +22,16 @@ public partial class HannibalService
          */
         await using var transaction = await _context.Database.BeginTransactionAsync(cancellationToken);
 
-        var ruleIds = await _context.Rules
-            .Where(r => r.UserId == userId)
+        var ruleIds = await _rulesOf(userId)
             .Select(r => r.Id)
             .ToListAsync(cancellationToken);
 
-        await _context.RuleStates.Where(rs => rs.Rule.UserId == userId).ExecuteDeleteAsync(cancellationToken);
-        await _context.Jobs.Where(j => j.UserId == userId).ExecuteDeleteAsync(cancellationToken);
-        await _context.Rules.Where(r => r.UserId == userId).ExecuteDeleteAsync(cancellationToken);
-        await _context.Endpoints.Where(e => e.UserId == userId).ExecuteDeleteAsync(cancellationToken);
-        await _context.Storages.Where(s => s.UserId == userId).ExecuteDeleteAsync(cancellationToken);
+        await _ruleStatesOf(userId).ExecuteDeleteAsync(cancellationToken);
+        await _jobsOf(userId).ExecuteDeleteAsync(cancellationToken);
+        await _rulesOf(userId).ExecuteDeleteAsync(cancellationToken);
+        await _endpointsOf(userId).ExecuteDeleteAsync(cancellationToken);
+        await _storagesOf(userId).ExecuteDeleteAsync(cancellationToken);
+        await _context.OAuthStates.Where(s => s.BackerUserId == userId).ExecuteDeleteAsync(cancellationToken);
 
         var result = await _userManager.DeleteAsync(_currentUser);
         if (!result.Succeeded)

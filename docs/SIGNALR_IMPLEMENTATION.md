@@ -35,6 +35,12 @@ Replaced HTTP polling with SignalR push notifications for real-time communicatio
 └────────────────┘                 └──────────────────┘
 ```
 
+The agent logs in before it connects to Hannibal. Hannibal sends an event only
+to the user it concerns, and to connections without a token, which is how older
+agents connect. Every new connection gets one `NewJobAvailable`, because events
+from before it are lost. See
+[AUTHENTICATION.md](AUTHENTICATION.md).
+
 ### Data Flow
 
 ```

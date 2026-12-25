@@ -42,8 +42,8 @@ For this repository specifically:
   in `Backer.E2ETests`. Those five are Windows-only by construction, not broken code. Green
   otherwise; all seven suites measured on Linux 2026-12-25 against a local PostgreSQL:
   `Hannibal.Tests` 92 of 94, `WorkerRClone.Tests` 63 of 64 (the opt-in OneDrive check skips),
-  `Tools.Tests` 9 of 9, `WorkerGit.Tests` 28 of 30 (one skips), `Hannibal.IntegrationTests` 91 of
-  91, `BackerAgent.IntegrationTests` 19 of 22, `Backer.E2ETests` 6 of 7. `Hannibal.IntegrationTests`
+  `Tools.Tests` 9 of 9, `WorkerGit.Tests` 28 of 30 (one skips), `Hannibal.IntegrationTests` 136
+  of 136, `BackerAgent.IntegrationTests` 24 of 27, `Backer.E2ETests` 8 of 9. `Hannibal.IntegrationTests`
   and `Backer.E2ETests` skip cleanly with no PostgreSQL — a fully skipped suite also exits 0, so
   confirm they ran before calling integration coverage green.
 - **No CI.** There is no `.github/`, so nothing checks a PR and `NASSAU-PROCESS.md` §9's CI
@@ -102,7 +102,7 @@ dotnet test tests/Hannibal.Tests/ --filter "FullyQualifiedName~TestMethodName"
 
 # Author a database migration. Never apply one with the ef CLI: StartupMigrator
 # does that at startup, see "Database Migrations" below
-dotnet ef migrations add <Name> --project application/Hannibal/
+dotnet ef migrations add <Name> --project application/Hannibal/ --startup-project Api/
 
 # Run individual projects
 dotnet run --project Api/                    # Web API
@@ -210,6 +210,18 @@ JWT-based authentication with auto-refresh:
 - Signing up is closed unless `Registration:Enabled` is true, which only
   `appsettings.Development.json` sets. To invite somebody to the live site, set
   `Registration__Enabled=true` for as long as they need to sign up
+- **Users are separate.** `HannibalService` reads storages, endpoints, rules, rule states and jobs
+  only through `_storagesOf(userId)` and its siblings; another user's id behaves like an unknown
+  one. A new route needs a check in `UserIsolationTests`, or a reason there why it is public: the
+  suite fails without either
+- **Hub events go to one user** (`HannibalHubContextExtensions.NotifyUserAsync`, never
+  `Clients.All`), plus the group `anonymous` for installed agents that connect without a token.
+  Their OAuth2 callbacks carry no token either. Both exceptions end with BAK-89
+- **An agent keeps the account it first logged in with until it is restarted** (`AgentLogin`):
+  rclone runs with that account's storages, and another account's jobs must not reach them
+- **OAuth client ids and secrets come from the server's configuration only.** The Api ignores the
+  ones clients send, and at startup copies a changed secret into connected storages
+  (`OAuthClientSecrets`)
 
 ## Storage Providers
 
@@ -242,7 +254,7 @@ Located in `worker/WorkerRClone/Services/Providers/`:
 ## Database Migrations
 
 Every schema change ships as an EF migration in the same PR
-(`dotnet ef migrations add <Name> --project application/Hannibal/`) — a
+(`dotnet ef migrations add <Name> --project application/Hannibal/ --startup-project Api/`) — a
 no-database unit test fails the suite when the model drifts from the
 migration snapshot. Never use `EnsureCreated`; the startup path is
 `StartupMigrator` (`application/Hannibal/Data/StartupMigrator.cs`).

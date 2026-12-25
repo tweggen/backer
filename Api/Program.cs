@@ -3,6 +3,7 @@ using Api;
 using Api.Configuration;
 using Hannibal;
 using Hannibal.Client;
+using Hannibal.Configuration;
 using Hannibal.Data;
 using Hannibal.Models;
 using Hannibal.Services;
@@ -15,6 +16,7 @@ using Microsoft.AspNetCore.Identity.Data;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using Tools;
@@ -113,10 +115,21 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
                 Console.WriteLine($"❌ Authentication failed: {context.Exception.Message}");
                 return Task.CompletedTask;
             },
-            OnTokenValidated = context =>
+            OnTokenValidated = async context =>
             {
+                /*
+                 * A token outlives the account it was issued for. Failing here
+                 * answers 401 on every route, before any of them looks for data.
+                 */
+                var userManager = context.HttpContext.RequestServices
+                    .GetRequiredService<UserManager<IdentityUser>>();
+                if (null == await userManager.GetUserAsync(context.Principal!))
+                {
+                    context.Fail("The user of this token does not exist.");
+                    return;
+                }
+
                 Console.WriteLine($"✅ Token validated for: {context.Principal.Identity?.Name}");
-                return Task.CompletedTask;
             },
             OnChallenge = context =>
             {
@@ -231,7 +244,8 @@ app.MapGet("/api/hannibal/v1/users/{id}", async (
         IdentityUser? result = await higginsService.GetUserAsync(id, cancellationToken);
         if (null != result)
         {
-            return Results.Ok(result);
+            // Never the whole user, it carries the password hash.
+            return Results.Ok(new { result.Id, result.UserName, result.Email });
         }
         else
         {
@@ -363,6 +377,10 @@ app.MapPost("/api/hannibal/v1/rules", async (
     {
         var result = await hannibalService.CreateRuleAsync(rule, cancellationToken);
         return Results.Ok(result);
+    }
+    catch (KeyNotFoundException)
+    {
+        return Results.NotFound();
     }
     catch (ArgumentException e)
     {
@@ -624,8 +642,15 @@ app.MapGet("/api/hannibal/v1/storages/{id}", async (
         int id,
         CancellationToken cancellationToken) =>
     {
-        var result = await higginsService.GetStorageAsync(id, cancellationToken);
-        return Results.Ok(result);
+        try
+        {
+            var result = await higginsService.GetStorageAsync(id, cancellationToken);
+            return Results.Ok(result);
+        }
+        catch (KeyNotFoundException)
+        {
+            return Results.NotFound();
+        }
     })
     .RequireAuthorization()
     .WithName("GetStorage")
@@ -721,8 +746,15 @@ app.MapGet("/api/hannibal/v1/endpoints/{name}", async (
     string name,
     CancellationToken cancellationToken) =>
 {
-    var result = await higginsService.GetEndpointAsync(name, cancellationToken);
-    return Results.Ok(result);
+    try
+    {
+        var result = await higginsService.GetEndpointAsync(name, cancellationToken);
+        return Results.Ok(result);
+    }
+    catch (KeyNotFoundException)
+    {
+        return Results.NotFound();
+    }
 })
 .RequireAuthorization()
 .WithName("GetEndpoint")
@@ -763,6 +795,10 @@ app.MapPost("/api/hannibal/v1/endpoints", async (
     {
         var result = await higginsService.CreateEndpointAsync(endpoint, cancellationToken);
         return Results.Ok(result);
+    }
+    catch (KeyNotFoundException)
+    {
+        return Results.NotFound();
     }
     catch (ArgumentException e)
     {
@@ -864,6 +900,14 @@ if (!app.Configuration.GetValue<bool>("Hannibal:SkipStartupMigration"))
         var hannibalContext = scope.ServiceProvider.GetRequiredService<HannibalContext>();
         await StartupMigrator.MigrateAsync(hannibalContext, app.Logger);
     }
+}
+
+using (var scope = app.Services.CreateScope())
+{
+    await OAuthClientSecrets.ApplyAsync(
+        scope.ServiceProvider.GetRequiredService<HannibalContext>(),
+        scope.ServiceProvider.GetRequiredService<IOptions<OAuthOptions>>().Value,
+        app.Logger);
 }
 
 

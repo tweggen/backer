@@ -1,3 +1,5 @@
+using System.Text.Json;
+using Hannibal;
 using Hannibal.Client;
 using Hannibal.Models;
 using Microsoft.Extensions.Configuration;
@@ -67,11 +69,11 @@ public sealed class AgentHostOptions
     public Action<IServiceCollection>? ConfigureServices { get; set; }
 
     /// <summary>
-    /// Builds the agent's connection to the Hannibal hub.
+    /// Makes the agent's connection to the Hannibal hub, which production code
+    /// asks for with its own address and login.
     ///
     /// <para>Left null - the default - the agent gets a connection object that
-    /// is never started, and <c>HubConnectionService</c> is dropped so nothing
-    /// dials out. <c>RCloneService</c> still resolves
+    /// is never started, and <c>HubConnectionService</c> knows nothing of it. <c>RCloneService</c> still resolves
     /// <c>connections["hannibal"]</c> in its constructor
     /// (<c>RCloneService.cs:145</c>) and only ever subscribes to it.</para>
     ///
@@ -80,7 +82,7 @@ public sealed class AgentHostOptions
     /// its 120-second safety-net poll
     /// (<c>_jobPollInterval</c>, <c>RCloneService.cs:64</c>).</para>
     /// </summary>
-    public Func<HubConnection>? HannibalHubConnection { get; set; }
+    public HubConnectionFactory? HubConnectionFactory { get; set; }
 }
 
 /// <summary>
@@ -102,8 +104,8 @@ public sealed class AgentHostOptions
 /// <c>BackerAgent/Program.cs:111-135</c> layers in user secrets and machine
 /// config files. Without this a test run would load the real OneDrive and
 /// Dropbox client secrets of whoever runs it;</item>
-/// <item><c>HubConnectionService</c> is dropped so nothing tries to open a
-/// SignalR connection. The connection object itself stays, because
+/// <item><c>HubConnectionService</c> gets no connections, so nothing tries to open
+/// one. The connection object itself stays, because
 /// <c>RCloneService</c> resolves <c>connections["hannibal"]</c> in its
 /// constructor (<c>RCloneService.cs:145</c>) and only ever subscribes to it.
 /// </item>
@@ -273,18 +275,29 @@ public sealed class AgentHostFactory : WebApplicationFactory<BackerAgentHost>
 
         /*
          * The same values have to reach raw configuration as well, not only the
-         * options pipeline: BackerAgent/DependencyInjection.cs:44-45 rebinds
-         * IConfiguration into a fresh RCloneServiceOptions to find the
-         * credentials it logs in with, so a PostConfigure alone leaves that
-         * path authenticating as nobody. Program.cs:184 reads UrlSignalR the
-         * same way.
+         * options pipeline, for code that binds IConfiguration itself. The
+         * account goes into config.json, where an installed agent has it.
          */
+        if (effective.BackerUsername != null)
+        {
+            Directory.CreateDirectory(_configDirectory);
+            File.WriteAllText(
+                Path.Combine(_configDirectory, "config.json"),
+                JsonSerializer.Serialize(new
+                {
+                    RCloneService = new
+                    {
+                        effective.BackerUsername, effective.BackerPassword,
+                        // A mistyped address: BackerControl offers this very word.
+                        UrlSignalR = "nothing"
+                    }
+                }));
+        }
+
         builder.ConfigureAppConfiguration((_, configuration) =>
         {
             configuration.AddInMemoryCollection(new Dictionary<string, string?>
             {
-                ["RCloneService:BackerUsername"] = effective.BackerUsername,
-                ["RCloneService:BackerPassword"] = effective.BackerPassword,
                 ["RCloneService:UrlSignalR"] = effective.UrlSignalR,
                 ["RCloneService:RClonePath"] = effective.RClonePath,
                 ["RCloneService:RCloneOptions"] = effective.RCloneOptions,
@@ -309,38 +322,39 @@ public sealed class AgentHostFactory : WebApplicationFactory<BackerAgentHost>
             }
 
             services.RemoveAll<ConfigHelper<RCloneServiceOptions>>();
-            services.AddSingleton(_ =>
+            services.AddSingleton(sp =>
             {
                 Directory.CreateDirectory(_configDirectory);
-                return new ConfigHelper<RCloneServiceOptions>(
+                var helper = new ConfigHelper<RCloneServiceOptions>(
                     NullLogger<ConfigHelper<RCloneServiceOptions>>.Instance,
                     b => b,
                     "BackerTests",
                     _configDirectory);
+
+                // As in BackerAgent/Program.cs.
+                ((IConfigurationBuilder)sp.GetRequiredService<IConfiguration>())
+                    .AddConfiguration(helper.Configuration);
+                return helper;
             });
 
-            services.RemoveAll<Dictionary<string, HubConnection>>();
-            services.AddSingleton(new Dictionary<string, HubConnection>
+            if (_options.HubConnectionFactory is not null)
             {
-                ["hannibal"] = _options.HannibalHubConnection?.Invoke()
-                               ?? new HubConnectionBuilder()
-                                   .WithUrl("http://127.0.0.1:1/hannibal")
-                                   .Build()
-            });
-
-            if (_options.HannibalHubConnection is null)
+                services.RemoveAll<HubConnectionFactory>();
+                services.AddSingleton(_options.HubConnectionFactory);
+            }
+            else
             {
-                /*
-                 * Nothing to connect to, so drop the hosted service that would
-                 * dial out and retry forever.
-                 */
-                foreach (var descriptor in services
-                             .Where(d => d.ServiceType == typeof(IHostedService)
-                                         && d.ImplementationType == typeof(HubConnectionService))
-                             .ToList())
+                services.RemoveAll<Dictionary<string, HubConnection>>();
+                services.AddSingleton(new Dictionary<string, HubConnection>
                 {
-                    services.Remove(descriptor);
-                }
+                    ["hannibal"] = new HubConnectionBuilder()
+                        .WithUrl("http://127.0.0.1:1/hannibal")
+                        .Build()
+                });
+
+                // Nothing to connect to, so it gets no connection to keep open.
+                services.RemoveAll<HubConnectionService>();
+                services.AddSingleton(new HubConnectionService(new Dictionary<string, HubConnection>()));
             }
 
             /*
@@ -397,8 +411,6 @@ public sealed class AgentHostFactory : WebApplicationFactory<BackerAgentHost>
 
     private static void _apply(RCloneServiceOptions source, RCloneServiceOptions target)
     {
-        target.BackerUsername = source.BackerUsername;
-        target.BackerPassword = source.BackerPassword;
         target.RClonePath = source.RClonePath;
         target.RCloneOptions = source.RCloneOptions;
         target.RCloneUrl = source.RCloneUrl;

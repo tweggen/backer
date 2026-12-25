@@ -57,9 +57,8 @@ public partial class HannibalService
                 $"UriSchema '{uriSchema}' must match ^[a-z0-9][a-z0-9_-]*$ for a git storage.");
         }
 
-        var collision = await _context.Storages.AnyAsync(
-            s => s.UserId == userId
-                 && (!excludeId.HasValue || s.Id != excludeId.Value)
+        var collision = await _storagesOf(userId).AnyAsync(
+            s => (!excludeId.HasValue || s.Id != excludeId.Value)
                  && s.UriSchema.ToLower() == uriSchema.ToLower(),
             cancellationToken);
         if (collision)
@@ -73,7 +72,10 @@ public partial class HannibalService
         int id,
         CancellationToken cancellationToken)
     {
-        Storage? storage = await _context.Storages.FirstOrDefaultAsync(e => e.Id == id, cancellationToken);
+        await _obtainUser();
+
+        Storage? storage = await _storagesOf(_currentUser!.Id)
+            .FirstOrDefaultAsync(e => e.Id == id, cancellationToken);
         if (null == storage)
         {
             throw new KeyNotFoundException($"No storage found for name {id}");
@@ -86,7 +88,9 @@ public partial class HannibalService
     public async Task<IEnumerable<Storage>> GetStoragesAsync(
         CancellationToken cancellationToken)
     {
-        var listStorages = await _context.Storages.ToListAsync(cancellationToken);
+        await _obtainUser();
+
+        var listStorages = await _storagesOf(_currentUser!.Id).ToListAsync(cancellationToken);
 
         return listStorages;
     }
@@ -97,7 +101,12 @@ public partial class HannibalService
     {
         await _obtainUser();
 
-        storage.UserId = _currentUser.Id;
+        storage.Id = 0;
+        storage.UserId = _currentUser!.Id;
+
+        // Written by the OAuth2 callback only, from the server's configuration.
+        storage.ClientId = "";
+        storage.ClientSecret = "";
 
         await _validateStorageAsync(
             storage.Technology, storage.Host, storage.UriSchema, storage.UserId, null, cancellationToken);
@@ -111,7 +120,10 @@ public partial class HannibalService
         int id,
         CancellationToken cancellationToken)
     {
-        var storage = await _context.Storages.FirstOrDefaultAsync(e => e.Id == id, cancellationToken);
+        await _obtainUser();
+
+        var storage = await _storagesOf(_currentUser!.Id)
+            .FirstOrDefaultAsync(e => e.Id == id, cancellationToken);
         if (storage == null)
         {
             throw new KeyNotFoundException($"No storage found for id {id}");
@@ -143,7 +155,19 @@ public partial class HannibalService
         Storage updatedStorage,
         CancellationToken cancellationToken)
     {
-        var storage = await _context.Storages
+        await _obtainUser();
+
+        return await _updateStorageAsync(_currentUser!.Id, id, updatedStorage, cancellationToken);
+    }
+
+
+    private async Task<Storage> _updateStorageAsync(
+        string userId,
+        int id,
+        Storage updatedStorage,
+        CancellationToken cancellationToken)
+    {
+        var storage = await _storagesOf(userId)
             .FirstOrDefaultAsync(e => e.Id == id, cancellationToken);
             
         if (storage == null)
@@ -211,10 +235,13 @@ public partial class HannibalService
         storage.UriSchema = updatedStorage.UriSchema;
         storage.Networks = updatedStorage.Networks;
         
-        // Update OAuth fields
+        /*
+         * Update OAuth fields. ClientId and ClientSecret are the server's
+         * business (see OAuthClientSecrets): an agent writes the whole storage
+         * back after refreshing a token, and would undo a new secret with the
+         * one it read before.
+         */
         storage.OAuth2Email = updatedStorage.OAuth2Email;
-        storage.ClientId = updatedStorage.ClientId;
-        storage.ClientSecret = updatedStorage.ClientSecret;
         storage.AccessToken = updatedStorage.AccessToken;
         storage.RefreshToken = updatedStorage.RefreshToken;
         storage.ExpiresAt = updatedStorage.ExpiresAt.ToUniversalTime();
@@ -235,10 +262,8 @@ public partial class HannibalService
         if (credentialsChanged)
         {
             _logger.LogInformation($"Storage {storage.Id} ({storage.Technology}) credentials updated, notifying agents");
-            await _hannibalHub.Clients.All.SendAsync(
-                "StorageReauthenticated", 
-                storage.UriSchema, 
-                cancellationToken);
+            await _hannibalHub.NotifyUserAsync(
+                userId, "StorageReauthenticated", storage.UriSchema);
         }
         
         return storage;

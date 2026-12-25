@@ -50,8 +50,8 @@ public class TriggerOAuth2EndpointTests : ApiIntegrationTestBase
         const string userLogin = "trigger-user@example.com";
         const string afterAuthUri = "https://backer.example.com/storages?reauth=1";
 
-        using var client = await CreateAuthenticatedClientAsync(
-            UniqueEmail("trigger-oauth2"), Password);
+        var email = UniqueEmail("trigger-oauth2");
+        using var client = await CreateAuthenticatedClientAsync(email, Password);
 
         var response = await client.PostAsJsonAsync(Route, new OAuth2Params
         {
@@ -75,6 +75,7 @@ public class TriggerOAuth2EndpointTests : ApiIntegrationTestBase
         state.Provider.Should().Be("onedrive");
         state.ReturnUrl.Should().Be(afterAuthUri);
         state.UserId.Should().Be(userLogin);
+        (await context.Users.SingleAsync(u => u.Id == state.BackerUserId)).Email.Should().Be(email);
         state.Used.Should().BeFalse();
         state.CreatedAt.Should().BeCloseTo(DateTime.UtcNow, TimeSpan.FromMinutes(1));
 

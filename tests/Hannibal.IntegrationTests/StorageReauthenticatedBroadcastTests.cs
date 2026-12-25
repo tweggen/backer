@@ -65,9 +65,8 @@ public class StorageReauthenticatedBroadcastTests : ApiIntegrationTestBase
         var result = await response.Content.ReadFromJsonAsync<ProcessOAuth2Result>();
         result.Should().NotBeNull();
         result!.Error.Should().BeNull("the exchange must have succeeded: {0}", result.ErrorDescription);
-        result.AccessToken.Should().Be("fresh-access-token");
-        result.RefreshToken.Should().Be("fresh-refresh-token");
-        result.ClientId.Should().Be(BackerApiFactory.OneDriveClientId);
+        (await response.Content.ReadAsStringAsync()).Should().NotContain("fresh-").And.NotContain(
+            BackerApiFactory.OneDriveClientId, "whoever delivers the code gets no credentials back");
 
         /*
          * The tokens really were persisted - the broadcast below is therefore
@@ -87,25 +86,23 @@ public class StorageReauthenticatedBroadcastTests : ApiIntegrationTestBase
         }
 
         /*
-         * THE assertion. Exactly one broadcast, to everybody, naming the
-         * storage's UriSchema - that is the contract the agents listen on
-         * (HannibalServiceStorages.cs:169-172).
+         * THE assertion. Exactly one event, to the storage's owner and to the
+         * agents that connect without a login, naming the storage's UriSchema -
+         * that is the contract the agents listen on.
          */
         var broadcasts = Api.Hub.BroadcastsOf("StorageReauthenticated");
 
-        broadcasts.Should().ContainSingle(
+        broadcasts.Select(b => b.Target).Should().BeEquivalentTo(
+            ["User(reauth-user)", "Group(anonymous)"],
             "persisting OAuth2 tokens through the self-update path must notify the agents "
             + "exactly once - without the isSelfUpdate guard there is no broadcast at all. "
             + "Recorded: [{0}]",
             string.Join("; ", Api.Hub.Broadcasts));
 
-        var broadcast = broadcasts[0];
-        broadcast.Target.Should().Be("All");
-        broadcast.Args.Should().ContainSingle();
-        broadcast.Args[0].Should().Be(UriSchema);
+        broadcasts.Should().OnlyContain(b => b.Args.Count == 1 && Equals(b.Args[0], UriSchema));
 
         Api.Hub.Broadcasts.Should().HaveCount(
-            1, "no other hub traffic may be produced by an OAuth2 callback");
+            2, "no other hub traffic may be produced by an OAuth2 callback");
 
         // The stub answered both legs; nothing went to the network.
         Api.OAuth2Transport!.Requests.Should().HaveCount(2);
@@ -145,9 +142,7 @@ public class StorageReauthenticatedBroadcastTests : ApiIntegrationTestBase
         response.StatusCode.Should().Be(HttpStatusCode.OK);
 
         var broadcasts = Api.Hub.BroadcastsOf("StorageReauthenticated");
-        broadcasts.Should().ContainSingle();
-        broadcasts[0].Args[0].Should().Be(UriSchema);
-        broadcasts[0].Args[0].Should().NotBe("AnUnrelatedDropbox");
+        broadcasts.Should().HaveCount(2).And.OnlyContain(b => Equals(b.Args.Single(), UriSchema));
     }
 
 
@@ -179,6 +174,7 @@ public class StorageReauthenticatedBroadcastTests : ApiIntegrationTestBase
 
         var state = new OAuthState
         {
+            BackerUserId = "reauth-user",
             UserId = OAuth2Email,
             Provider = "onedrive",
             ReturnUrl = "https://backer.example.com/storages",

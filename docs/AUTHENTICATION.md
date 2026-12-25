@@ -170,6 +170,7 @@ BackerAgent runs as a background service without user interaction. It authentica
 | Component | Purpose |
 |-----------|---------|
 | `AutoAuthHandler` | HTTP message handler that intercepts 401s and auto-refreshes tokens |
+| `AgentLogin` | Logs in with the configured account; shared by the API client, the hub connection and the OAuth2 callback |
 | `ConstantTokenProvider` | Stores the current JWT token in memory |
 | `IIdentityApiService` | Client for the token endpoint |
 
@@ -238,6 +239,17 @@ protected override async Task<HttpResponseMessage> SendAsync(
 }
 ```
 
+#### Hub Connection and OAuth2 Callback
+
+- The agent connects to the hub at `HannibalServiceClient:BaseUrl`, and only after a successful
+  login. `RCloneService:UrlSignalR` must be set, but is not used for the connection.
+- The first account that logs in is used until the agent is restarted, because rclone runs with that
+  account's storages. A changed password for the same account is used at the next login.
+- It logs in before it forwards an OAuth2 code, and does not forward it when that fails. The server
+  refuses a code from a user other than the one who started the login.
+- Agents built before this still connect and call back without a token. The server accepts that for
+  now.
+
 #### DI Registration
 
 **Location:** `BackerAgent/DependencyInjection.cs`
@@ -255,23 +267,8 @@ services
             sp,
             sp.GetRequiredService<IStaticTokenProvider>(),
             new HttpClient(),
-            async (serviceProvider, cancellationToken) =>
-            {
-                // Obtain token using stored credentials
-                var apiOptions = new RCloneServiceOptions();
-                configuration.GetSection("RCloneService").Bind(apiOptions);
-                
-                var identityApiService = /* ... */;
-                var loginRes = await identityApiService.TokenAsync(new()
-                {
-                    Email = apiOptions.BackerUsername,
-                    Password = apiOptions.BackerPassword
-                }, cancellationToken);
-
-                return loginRes.Result is Ok<AccessTokenResponse> okResult
-                    ? okResult.Value!.AccessToken
-                    : "";
-            });
+            (serviceProvider, cancellationToken) =>
+                serviceProvider.GetRequiredService<AgentLogin>().LoginAsync(cancellationToken));
     });
 ```
 

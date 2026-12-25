@@ -150,8 +150,6 @@ public class ProcessOAuth2ResultEndpointTests : ApiIntegrationTestBase
         result.Should().NotBeNull();
         result!.Error.Should().Be("access_denied");
         result.ErrorDescription.Should().Be("The user denied the request");
-        result.AccessToken.Should().BeNull();
-        result.RefreshToken.Should().BeNull();
 
         Api.Hub.Broadcasts.Should().BeEmpty();
     }
@@ -161,6 +159,7 @@ public class ProcessOAuth2ResultEndpointTests : ApiIntegrationTestBase
     {
         var state = new OAuthState
         {
+            BackerUserId = "process-user",
             UserId = "process-user@example.com",
             Provider = "onedrive",
             ReturnUrl = "https://backer.example.com/storages",

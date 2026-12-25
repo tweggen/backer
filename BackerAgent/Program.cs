@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Hosting;
 using System.Runtime.InteropServices;
 using Hannibal;
 using Hannibal.Client;
+using Hannibal.Client.Configuration;
 using BackerAgent;
 using Microsoft.AspNetCore.Http.HttpResults;
 using WorkerRClone;
@@ -98,7 +99,8 @@ builder.Services
     .AddHttpContextAccessor()
     ;
 
-builder.Services.AddScoped<IStaticTokenProvider, ConstantTokenProvider>();
+// One token for the whole agent, see AgentLogin.
+builder.Services.AddSingleton<IStaticTokenProvider, ConstantTokenProvider>();
 builder.Services.AddSingleton<INetworkIdentifier, NetworkIdentifierHostedService>();
 builder.Services.AddHostedService<NetworkIdentifierHostedService>();
 
@@ -205,18 +207,23 @@ builder.Services.AddSingleton(sp =>
 builder.Services.AddSingleton<HubConnectionFactory>();
 builder.Services.AddSingleton(provider =>
 {
-    var apiOptions = new RCloneServiceOptions();
-    builder.Configuration.GetSection("RCloneService").Bind(apiOptions);
-    
-    var factory = provider.GetRequiredService<HubConnectionFactory>();
-    var hannibalConnection = factory.CreateConnection($"{apiOptions.UrlSignalR}/hannibal");
+    /*
+     * The hub is part of the API. Its address comes from there and not from
+     * UrlSignalR, so that the login goes to no other server and a mistyped
+     * "Cloud URL" does not cut the agent off.
+     */
+    var apiUrl = provider.GetRequiredService<IOptions<HannibalServiceClientOptions>>().Value.BaseUrl;
+    var hannibalConnection = provider.GetRequiredService<HubConnectionFactory>().CreateConnection(
+        $"{apiUrl.TrimEnd('/')}/hannibal",
+        () => provider.GetRequiredService<AgentLogin>().GetHubTokenAsync());
     return new Dictionary<string, HubConnection>
     {
         { "hannibal", hannibalConnection }
     };
 });
 
-builder.Services.AddHostedService<HubConnectionService>();
+builder.Services.AddSingleton<HubConnectionService>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<HubConnectionService>());
 
 
 
@@ -244,6 +251,23 @@ builder.WebHost.ConfigureKestrel(options =>
 
 // Build the application
 var app = builder.Build();
+
+/*
+ * Adds config.json to the configuration. This comes before any service that
+ * reads it: added later, it would look like a change made by the user while
+ * those services are still being constructed.
+ */
+app.Services.GetRequiredService<ConfigHelper<RCloneServiceOptions>>();
+
+/*
+ * An agent without a working account waits longer and longer between attempts
+ * to connect to the hub. A new configuration is a reason to try at once.
+ */
+{
+    var hubConnectionService = app.Services.GetRequiredService<HubConnectionService>();
+    app.Services.GetRequiredService<IOptionsMonitor<RCloneServiceOptions>>()
+        .OnChange(_ => hubConnectionService.RetryNow());
+}
 
 app.MapPost("/quit", async (
     RCloneService rCloneService,
@@ -334,6 +358,7 @@ app.MapPut("/config", async (
     HttpContext ctx,
     [FromBody] RCloneServiceOptions rcloneServiceOptions,
     ConfigHelper<RCloneServiceOptions> configHelper,
+    AgentLogin agentLogin,
     CancellationToken cancellationToken
 ) =>
 {
@@ -356,8 +381,11 @@ app.MapPut("/config", async (
     rcloneServiceOptions.RCloneOptions = null;
     rcloneServiceOptions.OAuth2 = null;
     configHelper.Save(rcloneServiceOptions);
-    
-    return Results.Ok();
+
+    return agentLogin.NeedsRestartFor(rcloneServiceOptions.BackerUsername)
+        ? Results.Ok("Saved. Restart this computer or its BackerAgent service to use this account. "
+                     + "Until then the agent goes on with the previous one.")
+        : Results.Ok();
 });
 
 
@@ -391,6 +419,7 @@ app.MapGet("/status", async (
 app.MapGet("/", async (
     HttpRequest httpRequest,
     IHannibalServiceClient hannibalServiceClient,
+    AgentLogin agentLogin,
     ILogger<Program> logger,
     CancellationToken cancellationToken) =>
 {
@@ -408,7 +437,7 @@ app.MapGet("/", async (
 
     try
     {
-        Hannibal.Models.ProcessOAuth2Result result;
+        Hannibal.Models.ProcessOAuth2Result? result;
 
         if (httpRequest.Query.ContainsKey("error"))
         {
@@ -441,8 +470,25 @@ app.MapGet("/", async (
                 throw new UnauthorizedAccessException("No state returned.");
             }
 
+            /*
+             * The server compares the user of this agent with the one who
+             * started the login. Without a login it could not, so do not hand
+             * the code over in that case.
+             */
+            if (string.IsNullOrEmpty(await agentLogin.LoginAsync(cancellationToken)))
+            {
+                throw new UnauthorizedAccessException(
+                    "This agent is not logged in at the Backer server. Check its user name and password.");
+            }
+
             result = await hannibalServiceClient.ProcessOAuth2ResultAsync(
                 httpRequest, code, state, null, null, cancellationToken);
+        }
+
+        if (null == result)
+        {
+            throw new UnauthorizedAccessException(
+                "The Backer server rejected the login. It may have expired, or belong to another Backer user than this agent.");
         }
 
         afterAuthUri = result.AfterAuthUri;

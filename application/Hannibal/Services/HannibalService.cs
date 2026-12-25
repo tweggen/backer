@@ -96,6 +96,7 @@ public partial class HannibalService : IHannibalService
         }
         
         var stateId = await _oauthStateService.CreateAsync( 
+            backerUserId: _currentUser!.Id,
             userId: authParams.UserLogin, 
             provider: authParams.Provider, 
             returnUrl: authParams.AfterAuthUri, 
@@ -162,6 +163,24 @@ public partial class HannibalService : IHannibalService
                 throw new UnauthorizedAccessException("Provider not found");
             }
             var callbackProvider = stateEntry.Provider;
+
+            /*
+             * The state says for whom the tokens are. Whoever delivers the code
+             * with a login of its own has to be that user: otherwise somebody
+             * could start a login, send the link to somebody else, and receive
+             * the tokens of the person who followed it. Agents installed before
+             * this check deliver without a login and are still accepted.
+             */
+            if (null == stateEntry.BackerUserId)
+            {
+                throw new UnauthorizedAccessException("The state does not name a user.");
+            }
+
+            var callerId = _httpContextAccessor.HttpContext?.User?.FindFirstValue(ClaimTypes.NameIdentifier);
+            if (null != callerId && callerId != stateEntry.BackerUserId)
+            {
+                throw new UnauthorizedAccessException("The login was started by a different user.");
+            }
             
             var oauth2Client = _oAuth2ClientFactory.CreateOAuth2Client(stateEntry.Id, stateEntry.Provider);
             try
@@ -187,8 +206,7 @@ public partial class HannibalService : IHannibalService
                  * with the Storage object in question.
                  */
                 
-                // TXWTODO: You could optimize this.
-                Storage sto = await _context.Storages.FirstAsync(s =>
+                Storage sto = await _storagesOf(stateEntry.BackerUserId).FirstAsync(s =>
                         s.Technology == stateEntry.Provider && s.OAuth2Email == stateEntry.UserId,
                     cancellationToken);
 
@@ -202,17 +220,12 @@ public partial class HannibalService : IHannibalService
                 sto.ClientSecret = clientSecret;
                 sto.ExpiresAt = oauth2Client.ExpiresAt.ToUniversalTime();
                 
-                await UpdateStorageAsync(sto.Id, sto, cancellationToken);
+                await _updateStorageAsync(stateEntry.BackerUserId, sto.Id, sto, cancellationToken);
 
                 return new ProcessOAuth2Result()
                 {
-                    ClientId = sto.ClientId,
-                    AccessToken = sto.AccessToken,
-                    RefreshToken = sto.RefreshToken,
-                    ExpiresAt = sto.ExpiresAt,
                     AfterAuthUri = stateEntry.ReturnUrl
                 };
-                // TXWTODO: This still needs to put the access token for user into db
             }
             catch(Exception ex)
             {
@@ -244,11 +257,34 @@ public partial class HannibalService : IHannibalService
         {
             _currentUser = await _userManager.GetUserAsync(userClaims);
         }
-        else
+
+        if (null == _currentUser)
         {
             throw new UnauthorizedAccessException("User not found");
         }
     }
+
+
+    /*
+     * The only way to read what users own. The user id is an argument, not
+     * taken from _currentUser, because the OAuth2 callback acts for the user
+     * who started the login. A global query filter in the context would also
+     * hit the scheduler, which has no user, and need a bypass there.
+     */
+    private IQueryable<Storage> _storagesOf(string userId)
+        => _context.Storages.Where(s => s.UserId == userId);
+
+    private IQueryable<Endpoint> _endpointsOf(string userId)
+        => _context.Endpoints.Where(e => e.UserId == userId);
+
+    private IQueryable<Rule> _rulesOf(string userId)
+        => _context.Rules.Where(r => r.UserId == userId);
+
+    private IQueryable<RuleState> _ruleStatesOf(string userId)
+        => _context.RuleStates.Where(rs => rs.Rule.UserId == userId);
+
+    private IQueryable<Job> _jobsOf(string userId)
+        => _context.Jobs.Where(j => j.UserId == userId);
     
     
     public async Task<ShutdownResult> ShutdownAsync(CancellationToken cancellationTokens)

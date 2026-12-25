@@ -10,8 +10,7 @@ using Microsoft.Extensions.Logging;
 namespace Hannibal.Services.Scheduling;
 
 /// <summary>
-/// Event-driven rule scheduler that replaces polling-based BackofficeService.
-/// Runs alongside BackofficeService during transition period (Phase 1).
+/// Event-driven rule scheduler.
 ///
 /// Includes dependency tracking: if Rule C reads from a path that overlaps
 /// Rule A's destination, C's job creation is deferred until A's job completes.
@@ -571,8 +570,8 @@ public class RuleScheduler : BackgroundService, ISchedulerEventPublisher
             "Created job {JobId} for rule {RuleId} ({RuleName})",
             job.Id, rule.Id, rule.Name);
 
-        // Notify agents
-        await _hannibalHub.Clients.All.SendAsync("NewJobAvailable", cancellationToken);
+        // Notify the owner's agents
+        await _hannibalHub.NotifyUserAsync(rule.UserId, "NewJobAvailable");
     }
 
     /// <summary>

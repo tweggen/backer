@@ -10,7 +10,7 @@
 | `BackerPassword` | `string?` | Credentials for API authentication |
 | `RClonePath` | `string?` | Path to the rclone executable |
 | `RCloneOptions` | `string?` | CLI options passed to rclone |
-| `UrlSignalR` | `string?` | API/SignalR server URL |
+| `UrlSignalR` | `string?` | Must be set, but the agent connects to `HannibalServiceClient:BaseUrl` |
 | `Autostart` | `bool` | Whether to begin rclone operations automatically on startup |
 | `OAuth2` | `OAuthOptions?` | Nested provider client IDs/secrets (OneDrive, Dropbox) |
 
