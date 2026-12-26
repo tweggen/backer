@@ -10,6 +10,9 @@ OutputBaseFilename=BackerInstaller
 Compression=lzma
 SolidCompression=yes
 PrivilegesRequired=admin
+; YourBacker runs in the tray from the login on and may not react when asked to close.
+; If one file of the old .NET stays because it is in use, YourBacker does not start any more.
+CloseApplications=force
 
 [Files]
 ; Service binary (publish output from BackerAgent)
