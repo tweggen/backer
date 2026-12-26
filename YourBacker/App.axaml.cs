@@ -45,6 +45,7 @@ public partial class App : Application
             desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
             
             // Setup tray icon
+            TrayMenuPlacement.Install();
             SetupTrayIcon();
             
             // Setup SignalR connection
