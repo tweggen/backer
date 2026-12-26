@@ -504,6 +504,8 @@ public class SchedulerDeterminismTests : ApiIntegrationTestBase
             // Both are due. The job is the one that the scheduler itself creates.
             await harness.StartAsync();
             await WaitUntilAsync(async () => await _countJobsForRuleAsync(ruleAId) == 1, "the writer got no job");
+            // The dependant starts to wait now, not only after the clock has moved.
+            await _assertJobCountStaysAsync(ruleCId, expected: 0, window: TimeSpan.FromMilliseconds(500));
 
             harness.Clock.Advance(TimeSpan.FromHours(23));
             await _updateJobsAsync(j => (j.State, j.LastReported) = (afterFailure, t0.AddHours(23)));
