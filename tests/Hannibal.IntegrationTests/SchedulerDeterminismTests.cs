@@ -375,7 +375,7 @@ public class SchedulerDeterminismTests : ApiIntegrationTestBase
             await harness.StartAsync();
 
             // Its agent is alive and reports.
-            await _updateJobsAsync(s => s.SetProperty(j => j.LastReported, t0.AddDays(2)));
+            await _updateJobsAsync(j => j.LastReported = t0.AddDays(2));
             harness.Clock.Advance(TimeSpan.FromHours(23));
             await harness.WakeAsync();
             await _assertJobCountStaysAsync(ruleCId, expected: 0, window: TimeSpan.FromMilliseconds(500));
@@ -501,7 +501,7 @@ public class SchedulerDeterminismTests : ApiIntegrationTestBase
             await WaitUntilAsync(async () => await _countJobsForRuleAsync(ruleAId) == 1, "the writer got no job");
 
             harness.Clock.Advance(TimeSpan.FromHours(23));
-            await _updateJobsAsync(s => s.SetProperty(j => j.LastReported, t0.AddHours(23)));
+            await _updateJobsAsync(j => j.LastReported = t0.AddHours(23));
             await harness.Scheduler.PublishEventAsync(new JobCompletedEvent
             {
                 RuleId = ruleAId, FinalState = Job.JobState.DoneFailure
@@ -567,12 +567,12 @@ public class SchedulerDeterminismTests : ApiIntegrationTestBase
                 "RuleScheduler never finished initializing");
 
             await _updateJobsAsync(
-                s => s.SetProperty(j => j.State, active).SetProperty(j => j.LastReported, t0.AddHours(1)), ruleAId);
+                j => (j.State, j.LastReported) = (active, t0.AddHours(1)), ruleAId);
             harness.Clock.Advance(TimeSpan.FromHours(1));
             await harness.WakeAsync();
             await _assertJobCountStaysAsync(ruleCId, expected: 1, window: TimeSpan.FromSeconds(1));
 
-            await _updateJobsAsync(s => s.SetProperty(j => j.State, Job.JobState.DoneSuccess), ruleAId);
+            await _updateJobsAsync(j => j.State = Job.JobState.DoneSuccess, ruleAId);
             harness.Clock.Advance(TimeSpan.FromMinutes(1));
             await harness.WakeAsync();
             await WaitUntilAsync(async () => await _countJobsForRuleAsync(ruleCId) == 2, "the rule was never freed");
@@ -624,7 +624,7 @@ public class SchedulerDeterminismTests : ApiIntegrationTestBase
 
                 var now = harness.Clock.GetUtcNow().UtcDateTime;
                 await _updateJobsAsync(
-                    s => s.SetProperty(j => j.State, Job.JobState.DoneSuccess).SetProperty(j => j.LastReported, now),
+                    j => (j.State, j.LastReported) = (Job.JobState.DoneSuccess, now),
                     ruleId);
                 await harness.Scheduler.PublishEventAsync(new JobCompletedEvent
                 {
@@ -727,7 +727,7 @@ public class SchedulerDeterminismTests : ApiIntegrationTestBase
             }
 
             await _updateJobsAsync(
-                s => s.SetProperty(j => j.LastReported, t0.AddDays(2)).SetProperty(j => j.EndBy, t0.AddDays(3)),
+                j => (j.LastReported, j.EndBy) = (t0.AddDays(2), t0.AddDays(3)),
                 exceptRuleId: readerId);
             harness.Clock.Advance(TimeSpan.FromDays(2));
             await harness.WakeAsync();
@@ -778,16 +778,15 @@ public class SchedulerDeterminismTests : ApiIntegrationTestBase
         return (ruleA.Id, ruleC.Id, jobA.Id);
     }
 
-    private async Task _updateJobsAsync(
-        System.Linq.Expressions.Expression<Func<Microsoft.EntityFrameworkCore.Query.SetPropertyCalls<Job>,
-            Microsoft.EntityFrameworkCore.Query.SetPropertyCalls<Job>>> change,
-        int? onlyRuleId = null, int? exceptRuleId = null)
+    private async Task _updateJobsAsync(Action<Job> change, int? onlyRuleId = null, int? exceptRuleId = null)
     {
         await using var context = Fixture.CreateContext();
-        await context.Jobs
+        var jobs = await context.Jobs
             .Where(j => (onlyRuleId == null || j.FromRuleId == onlyRuleId)
                         && (exceptRuleId == null || j.FromRuleId != exceptRuleId))
-            .ExecuteUpdateAsync(change);
+            .ToListAsync();
+        jobs.ForEach(change);
+        await context.SaveChangesAsync();
     }
 
     private static Storage _addStorage(HannibalContext context, string userId)
@@ -864,7 +863,7 @@ public class SchedulerDeterminismTests : ApiIntegrationTestBase
             // anyway.
             await _assertJobCountStaysAsync(ruleCId, expected: 0, window: TimeSpan.FromMilliseconds(500));
 
-            await _updateJobsAsync(s => s.SetProperty(j => j.State, Job.JobState.DoneSuccess), ruleAId);
+            await _updateJobsAsync(j => j.State = Job.JobState.DoneSuccess, ruleAId);
             await harness.Scheduler.PublishEventAsync(new JobCompletedEvent
             {
                 JobId = jobAId, RuleId = ruleAId, FinalState = Job.JobState.DoneSuccess
