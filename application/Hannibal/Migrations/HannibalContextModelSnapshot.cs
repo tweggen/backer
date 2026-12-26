@@ -76,9 +76,6 @@ namespace Hannibal.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
 
-                    b.Property<bool>("AcceptsIncompleteSource")
-                        .HasColumnType("boolean");
-
                     b.Property<int>("DestinationEndpointId")
                         .HasColumnType("integer");
 
@@ -87,6 +84,9 @@ namespace Hannibal.Migrations
 
                     b.Property<int>("FromRuleId")
                         .HasColumnType("integer");
+
+                    b.Property<DateTime?>("IncompleteSourceAcceptedAt")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<DateTime>("LastReported")
                         .HasColumnType("timestamp with time zone");

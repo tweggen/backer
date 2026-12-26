@@ -156,7 +156,10 @@ two failed jobs at most are in the list.
   decided by the folders of the job, because its rule, the rule before it or an endpoint may have been
   changed since (`No_agent_gets_a_sync_with_an_incomplete_source`). It includes a folder to which an
   interrupted job still has to write, although its rule has another destination by now. The exception is
-  a job that somebody asked for when the source was already incomplete (`Job.AcceptsIncompleteSource`).
+  a job that somebody asked for when the source was already incomplete (`Job.IncompleteSourceAcceptedAt`),
+  as long as it has not been completed and become incomplete again since. "Run now" also gives that
+  consent to a job that waits already
+  (`Run_now_releases_a_waiting_sync_that_nobody_gets`, `Consent_ends_when_the_source_is_complete_again`).
 - A job without an effect (`Nop`) neither changes nor completes anything, and a rule without one makes no
   cycle (`A_rule_that_does_nothing_makes_no_cycle`). "Suspend all rules" only concerns jobs that no agent
   has yet: the others go on with what they were told.

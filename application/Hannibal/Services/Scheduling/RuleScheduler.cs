@@ -531,8 +531,11 @@ public class RuleScheduler : BackgroundService, ISchedulerEventPublisher
             DestinationEndpoint = rule.DestinationEndpoint,
             Status = 0
         };
-        job.AcceptsIncompleteSource = reason == ScheduleReason.ManualTrigger
-                                      && !await RuleChain.HasUsableSourceAsync(context, job, cancellationToken);
+        if (reason == ScheduleReason.ManualTrigger
+            && (await IncompleteSources.LoadAsync(context, rule.UserId, cancellationToken)).WritersBefore(job).Count > 0)
+        {
+            job.IncompleteSourceAcceptedAt = now;
+        }
 
         await context.Jobs.AddAsync(job, cancellationToken);
 

@@ -153,6 +153,7 @@ public partial class HannibalService
             acquireNetworks = acquireParams.Networks.Trim();
         }
         var agentEngines = AgentCapabilities.Parse(acquireParams.Capabilities);
+        IncompleteSources? incompleteSources = null;
         bool knowsLocalBasePath = AgentCapabilities.KnowsLocalBasePath(acquireParams.Capabilities);
         foreach (var candidate in listPossibleJobs)
         {
@@ -202,7 +203,8 @@ public partial class HannibalService
                 continue;
             }
             
-            if (!await RuleChain.HasUsableSourceAsync(_context, candidate, cancellationToken))
+            incompleteSources ??= await IncompleteSources.LoadAsync(_context, _currentUser.Id, cancellationToken);
+            if (incompleteSources.WritersBefore(candidate).Count > 0)
             {
                 _logger.LogInformation("Skipping job {jobId} because its source is incomplete.", candidate.Id);
                 continue;
@@ -414,7 +416,8 @@ public partial class HannibalService
                 cancellationToken);
 
         bool hasLostSource = job is { State: Job.JobState.DoneFailure }
-                             && !await RuleChain.HasUsableSourceAsync(_context, job, cancellationToken);
+                             && (await IncompleteSources.LoadAsync(_context, _currentUser.Id, cancellationToken))
+                             .WritersBefore(job).Count > 0;
 
         if (job is { State: Job.JobState.DoneFailure } && jobStatus.State == Job.JobState.Executing)
         {

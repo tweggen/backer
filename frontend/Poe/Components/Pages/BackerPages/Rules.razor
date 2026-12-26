@@ -174,7 +174,7 @@ else
     </div>
     
     <div class="mt-3">
-        <button @onclick="() => _showSuspendModal = true" class="btn btn-outline-danger btn-sm" title="Suspend all backup jobs by setting their operation to no-op. This will prevent all backups from running immediately.">⏸️ Suspend all rules</button>
+        <button @onclick="() => _showSuspendModal = true" class="btn btn-outline-danger btn-sm" title="Set the operation of all waiting jobs to no-op. Those that are running already go on.">⏸️ Suspend all rules</button>
     </div>
 }
 
@@ -317,7 +317,7 @@ else
                     <button type="button" class="btn-close" @onclick="() => _showSuspendModal = false" title="Close"></button>
                 </div>
                 <div class="modal-body">
-                    <p>Are you sure you want to suspend all backup rules? This will set all jobs to no-op, preventing any backups from running immediately.</p>
+                    <p>Are you sure you want to suspend all backup rules? This will set all waiting jobs to no-op. Those that are running already go on.</p>
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-secondary" @onclick="() => _showSuspendModal = false" disabled="@_isSuspending">Cancel</button>

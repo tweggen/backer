@@ -594,6 +594,64 @@ public class RuleChainTests : RuleTestBase
     });
 
 
+    /// <summary>The writer may not run again for weeks, because its computer is switched off.</summary>
+    [SkippableTheory]
+    [InlineData("writer")]
+    [InlineData("endpoint")]
+    public Task Run_now_releases_a_waiting_sync_that_nobody_gets(string changed) => _runTestAsync(async world =>
+    {
+        var writer = await _addDoneRuleAsync(world, "/a", changed == "writer" ? "/wrong" : "/b");
+        var sync = await _addDoneRuleAsync(world, changed == "writer" ? "/b" : "/z", "/c", Rule.RuleOperation.Sync);
+        await _addDoneRuleAsync(world, "/x", changed == "writer" ? "/b" : "/y");
+        await _runAndFinishAsync(world, writer, Failed);
+        var jobId = await _readyJobAsync(world, sync);
+        (await _runAsync(world.Client, sync)).StatusCode.Should().Be(HttpStatusCode.Conflict, "it waits for nobody");
+
+        await (changed == "writer" ? _changeRuleAsync(writer, "to /b") : _moveEndpointsAsync("from /z", "/b"));
+
+        (await _acquireAsync(world.Client)).IsSuccessStatusCode.Should().BeFalse();
+        (await _stateAsync(world, sync)).Should().Match<RuleStateDto>(s =>
+            s.IsHeldBack && s.WaitsFor.Single().StartsWith("/a to"));
+        (await _runAsync(world.Client, sync)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await _stateAsync(world, sync)).IsHeldBack.Should().BeFalse();
+        (await (await _acquireAsync(world.Client)).Content.ReadFromJsonAsync<Job>())!.Id.Should().Be(jobId);
+    });
+
+
+    /// <summary>Whoever has accepted that some files are missing has not accepted it for others.</summary>
+    [SkippableFact]
+    public Task Consent_ends_when_the_source_is_complete_again() => _runTestAsync(async world =>
+    {
+        var (writer, sync, _) = await _failWriterAsync(world);
+        await _readyJobAsync(world, sync);
+
+        await _runAndFinishAsync(world, writer);
+        await _jobsStayAsync(sync, Done, Ready);
+        await _runAndFinishAsync(world, writer, Failed);
+
+        await _jobsStayAsync(sync, Done);
+    });
+
+
+    /// <summary>It will never succeed, but it has left the folder incomplete.</summary>
+    [SkippableFact]
+    public Task Switching_off_a_failed_rule_in_a_cycle_does_not_release_the_sync() => _runTestAsync(async world =>
+    {
+        var writer = await _addDoneRuleAsync(world, "/a", "/b");
+        var sync = await _addDoneRuleAsync(world, "/b", "/a", Rule.RuleOperation.Sync);
+        await _runAndFinishAsync(world, writer, Failed);
+        (await _stateAsync(world, sync)).IsHeldBack.Should().BeFalse("they would wait for each other");
+
+        await using (var context = Fixture.CreateContext())
+        {
+            await context.Rules.Where(r => r.Id == writer).ExecuteUpdateAsync(
+                set => set.SetProperty(r => r.Operation, Rule.RuleOperation.Nop));
+        }
+
+        (await _stateAsync(world, sync)).IsHeldBack.Should().BeTrue();
+    });
+
+
     /// <summary>A way back that is switched off, for example. No file goes round in circles there.</summary>
     [SkippableFact]
     public Task A_rule_that_does_nothing_makes_no_cycle() => _runTestAsync(async world =>
@@ -743,6 +801,7 @@ public class RuleChainTests : RuleTestBase
         await context.Jobs.ExecuteUpdateAsync(s => s
             .SetProperty(j => j.StartFrom, j => j.StartFrom - time)
             .SetProperty(j => j.EndBy, j => j.EndBy - time)
+            .SetProperty(j => j.IncompleteSourceAcceptedAt, j => j.IncompleteSourceAcceptedAt - time)
             .SetProperty(j => j.LastReported, j => j.LastReported - time));
         await context.Rules.ExecuteUpdateAsync(s => s
             .SetProperty(r => r.SourceChangedAt, r => r.SourceChangedAt - time)

@@ -22,7 +22,7 @@ public class Job
         SourceEndpointId = o.SourceEndpointId;
         DestinationEndpointId = o.DestinationEndpointId;
         Status = o.Status;
-        AcceptsIncompleteSource = o.AcceptsIncompleteSource;
+        IncompleteSourceAcceptedAt = o.IncompleteSourceAcceptedAt;
     }
 
     /**
@@ -114,8 +114,8 @@ public class Job
     public int Status { get; set; }
 
     /**
-     * Somebody asked for this job when its source was already incomplete. Without that,
-     * no agent gets a Sync as long as its source is (RuleChain).
+     * When somebody asked for this job although its source was incomplete. Without that, no
+     * agent gets a Sync as long as its source is, or has become so later (IncompleteSources).
      */
-    public bool AcceptsIncompleteSource { get; set; }
+    public DateTime? IncompleteSourceAcceptedAt { get; set; }
 }

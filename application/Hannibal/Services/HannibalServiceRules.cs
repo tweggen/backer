@@ -242,6 +242,9 @@ public partial class HannibalService
             throw new KeyNotFoundException($"No rule found for id {ruleId}");
         }
 
+        await using var transaction = await _context.Database.BeginTransactionAsync(cancellationToken);
+        await _lockFoldersInUseAsync(cancellationToken);
+
         /*
          * The scheduler derives the next run from the most recent job. Without a
          * state the rule counts as never run and is due at once, also if the
@@ -255,7 +258,25 @@ public partial class HannibalService
                          && rs.RecentJob.State != Job.JobState.Executing)
             .ExecuteDeleteAsync(cancellationToken);
 
-        if (await states.AnyAsync(cancellationToken))
+        var active = await _jobsOf(_currentUser.Id)
+            .Where(j => states.Any(rs => rs.RecentJob.Id == j.Id))
+            .Include(j => j.SourceEndpoint)
+            .Include(j => j.DestinationEndpoint)
+            .FirstOrDefaultAsync(cancellationToken);
+        if (active is { State: Job.JobState.Ready }
+            && (await IncompleteSources.LoadAsync(_context, _currentUser.Id, cancellationToken))
+            .WritersBefore(active).Count > 0)
+        {
+            // No agent gets it, unless somebody accepts that.
+            active.IncompleteSourceAcceptedAt = DateTime.UtcNow;
+            await _context.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            await _hannibalHub.NotifyUserAsync(_currentUser.Id, "NewJobAvailable");
+            return;
+        }
+
+        await transaction.CommitAsync(cancellationToken);
+        if (active != null)
         {
             throw new InvalidOperationException("A job of this rule is already waiting or running.");
         }
@@ -276,9 +297,11 @@ public partial class HannibalService
             .Include(r => r.DestinationEndpoint)
             .ToListAsync(cancellationToken);
         var states = await _ruleStatesOf(_currentUser.Id)
-            .Include(rs => rs.RecentJob)
+            .Include(rs => rs.RecentJob).ThenInclude(j => j.SourceEndpoint)
+            .Include(rs => rs.RecentJob).ThenInclude(j => j.DestinationEndpoint)
             .ToDictionaryAsync(rs => rs.RuleId, cancellationToken);
         var dependencies = new RuleDependencies(rules);
+        var incompleteSources = await IncompleteSources.LoadAsync(_context, _currentUser.Id, cancellationToken);
         var calculator = _serviceProvider.GetRequiredService<ScheduleCalculator>();
         var now = DateTime.UtcNow;
         var due = rules
@@ -301,9 +324,17 @@ public partial class HannibalService
                     : calculator.CalculateNextExecution(rule, state, now)
             };
 
-            if (reason != ScheduleReason.JobInProgress)
+            var writers = new HashSet<int>();
+            if (state is { RecentJob.State: Job.JobState.Ready })
             {
-                var writers = RuleChain.IncompleteWriters(rule.Id, rule.Operation, rules, dependencies).Select(r => r.Id).ToHashSet();
+                // Without somebody's consent, no agent gets this job.
+                writers.UnionWith(incompleteSources.WritersBefore(state.RecentJob));
+                dto.IsHeldBack = writers.Count > 0;
+            }
+            else if (reason != ScheduleReason.JobInProgress)
+            {
+                writers.UnionWith(RuleChain.IncompleteWriters(rule.Id, rule.Operation, rules, dependencies)
+                    .Select(r => r.Id));
                 dto.IsHeldBack = writers.Count > 0;
                 if (!dto.IsHeldBack && due.Contains(rule.Id))
                 {
@@ -313,10 +344,9 @@ public partial class HannibalService
                     writers.UnionWith(dependencies.WritersOf(rule.Id)
                         .Where(id => due.Contains(id) && !dependencies.DependsOn(id, rule.Id)));
                 }
-
-                dto.WaitsFor = rules.Where(r => writers.Contains(r.Id)).Select(r => r.Name).ToList();
             }
 
+            dto.WaitsFor = rules.Where(r => writers.Contains(r.Id)).Select(r => r.Name).ToList();
             list.Add(dto);
         }
 

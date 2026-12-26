@@ -23,12 +23,11 @@ namespace Hannibal.Migrations
                 type: "timestamp with time zone",
                 nullable: true);
 
-            migrationBuilder.AddColumn<bool>(
-                name: "AcceptsIncompleteSource",
+            migrationBuilder.AddColumn<DateTime>(
+                name: "IncompleteSourceAcceptedAt",
                 table: "Jobs",
-                type: "boolean",
-                nullable: false,
-                defaultValue: false);
+                type: "timestamp with time zone",
+                nullable: true);
 
             // What is known of the time before: rules whose last job has failed (3), unless it did nothing (0).
             migrationBuilder.Sql(
@@ -51,7 +50,7 @@ namespace Hannibal.Migrations
                 table: "Rules");
 
             migrationBuilder.DropColumn(
-                name: "AcceptsIncompleteSource",
+                name: "IncompleteSourceAcceptedAt",
                 table: "Jobs");
         }
     }

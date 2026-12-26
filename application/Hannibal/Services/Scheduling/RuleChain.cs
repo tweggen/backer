@@ -35,7 +35,7 @@ internal static class RuleChain
             return new List<int>();
         }
 
-        var rules = await _rulesOf(context, job.UserId).ToListAsync(cancellationToken);
+        var rules = await RulesOf(context, job.UserId).ToListAsync(cancellationToken);
         var dependencies = new RuleDependencies(rules, job);
         var rule = rules.Single(r => r.Id == job.FromRuleId);
         var readers = dependencies.ReadersOf(rule.Id)
@@ -50,7 +50,7 @@ internal static class RuleChain
             if (hasChanged)
             {
                 // Their job has not started yet, so it will read what is there by then.
-                var waiting = await _waitingJobsOf(context, job.UserId)
+                var waiting = await WaitingJobsOf(context, job.UserId)
                     .Where(j => j.Operation != Rule.RuleOperation.Nop)
                     .Select(j => j.FromRuleId).ToListAsync(cancellationToken);
                 foreach (var reader in rules.Where(r => readers.Contains(r.Id) && !waiting.Contains(r.Id)))
@@ -68,8 +68,10 @@ internal static class RuleChain
              * any more. Without a job, their rule is due at once, and the scheduler holds it back.
              */
             var destination = HannibalService.EndpointKey(job.DestinationEndpoint);
-            var waitingSyncs = await _waitingJobsOf(context, job.UserId)
-                .Where(j => j.Operation == Rule.RuleOperation.Sync && !j.AcceptsIncompleteSource)
+            var waitingSyncs = await WaitingJobsOf(context, job.UserId)
+                .Where(j => j.Operation == Rule.RuleOperation.Sync
+                            && (j.IncompleteSourceAcceptedAt == null
+                                || j.IncompleteSourceAcceptedAt < rule.IncompleteSince))
                 .Include(j => j.SourceEndpoint)
                 .ToListAsync(cancellationToken);
             var withdrawn = waitingSyncs.Where(j =>
@@ -97,39 +99,6 @@ internal static class RuleChain
             : rules.Where(writer => writer.IncompleteSince != null
                                     && dependencies.WritersOf(ruleId).Contains(writer.Id)
                                     && !dependencies.DependsOn(writer.Id, ruleId, isWritingOnly: true));
-
-
-    /// <summary>
-    /// May an agent work on this job, as far as its source is concerned? Decided by the folders of
-    /// the job, because people may have changed its rule or the one that writes there since.
-    /// </summary>
-    /// <param name="job">With its endpoints.</param>
-    public static async Task<bool> HasUsableSourceAsync(
-        HannibalContext context, Job job, CancellationToken cancellationToken)
-    {
-        if (job.Operation != Rule.RuleOperation.Sync || job.AcceptsIncompleteSource)
-        {
-            return true;
-        }
-
-        var rules = await _rulesOf(context, job.UserId).ToListAsync(cancellationToken);
-        var dependencies = new RuleDependencies(rules, job);
-        if (IncompleteWriters(job.FromRuleId, job.Operation, rules, dependencies).Any())
-        {
-            return false;
-        }
-
-        // An interrupted job that waits for its repetition, while its rule has got another destination.
-        var source = HannibalService.EndpointKey(job.SourceEndpoint);
-        var interrupted = await _waitingJobsOf(context, job.UserId)
-            .Where(j => j.FromRuleId != job.FromRuleId && j.FromRule!.IncompleteSince != null
-                                                       && j.Operation != Rule.RuleOperation.Nop)
-            .Include(j => j.DestinationEndpoint)
-            .ToListAsync(cancellationToken);
-        return !interrupted.Any(j =>
-            HannibalService.PathsOverlap(source, HannibalService.EndpointKey(j.DestinationEndpoint))
-            && !dependencies.DependsOn(j.FromRuleId, job.FromRuleId, isWritingOnly: true));
-    }
 
 
     /// <summary>
@@ -172,12 +141,12 @@ internal static class RuleChain
     }
 
 
-    private static IQueryable<Job> _waitingJobsOf(HannibalContext context, string userId)
+    public static IQueryable<Job> WaitingJobsOf(HannibalContext context, string userId)
         => context.Jobs.Where(j => j.UserId == userId
                                    && (j.State == Job.JobState.Preparing || j.State == Job.JobState.Ready));
 
 
-    private static IQueryable<Rule> _rulesOf(HannibalContext context, string userId)
+    public static IQueryable<Rule> RulesOf(HannibalContext context, string userId)
         => context.Rules.Where(r => r.UserId == userId)
             .Include(r => r.SourceEndpoint)
             .Include(r => r.DestinationEndpoint);
