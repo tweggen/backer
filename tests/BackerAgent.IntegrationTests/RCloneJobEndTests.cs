@@ -270,7 +270,6 @@ public class RCloneJobEndTests
         public static async Task<World> CreateAsync(bool isStalled = true)
         {
             var world = new World { Agent = await AgentHostFactory.CreateAsync() };
-            world.Agent.Service._checkInterval = TimeSpan.FromMilliseconds(500);
             if (isStalled)
             {
                 world.Agent.Stub.Script.EnqueueStall();
@@ -291,6 +290,9 @@ public class RCloneJobEndTests
 
                     return world._report(call.Arg<JobStatus>());
                 });
+
+            // Starts the agent, which may ask for its first job at once.
+            world.Agent.Service._checkInterval = TimeSpan.FromMilliseconds(500);
             return world;
         }
 
