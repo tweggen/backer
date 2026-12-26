@@ -25,6 +25,21 @@ public class AgentHostTests
         factory.CurrentState.Should().Be(RCloneServiceState.ServiceState.Running);
     }
 
+    /// <summary>
+    /// Fails in a copy of the sources without git, where no build can know its commit.
+    /// 1.0.0 is what .NET takes without the number from Directory.Build.props.
+    /// </summary>
+    [Fact]
+    public async Task TheAgentSaysWhatItWasBuiltFrom()
+    {
+        using var factory = await AgentHostFactory.CreateAsync();
+        await factory.StartAgentAsync();
+        using var client = factory.CreateClient();
+
+        (await client.GetStringAsync("/version")).Should()
+            .MatchRegex("""^\{"version":"(?!1\.0\.0")\d+\.\d+\.\d+","commit":"[0-9a-f]{40}"\}$""");
+    }
+
     [Fact]
     public async Task StartingTheAgent_SpawnsNoRcloneProcess()
     {

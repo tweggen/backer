@@ -42,8 +42,8 @@ For this repository specifically:
   in `Backer.E2ETests`. Those five are Windows-only by construction, not broken code. Green
   otherwise; all seven suites measured on Linux 2026-12-26 against a local PostgreSQL:
   `Hannibal.Tests` 174 of 176, `WorkerRClone.Tests` 53 of 54 (the opt-in OneDrive check skips),
-  `Tools.Tests` 9 of 9, `WorkerGit.Tests` 28 of 30 (one skips), `Hannibal.IntegrationTests` 263
-  of 263, `BackerAgent.IntegrationTests` 57 of 60, `Backer.E2ETests` 11 of 12. `Hannibal.IntegrationTests`
+  `Tools.Tests` 9 of 9, `WorkerGit.Tests` 28 of 30 (one skips), `Hannibal.IntegrationTests` 264
+  of 264, `BackerAgent.IntegrationTests` 58 of 61, `Backer.E2ETests` 11 of 12. `Hannibal.IntegrationTests`
   and `Backer.E2ETests` skip cleanly with no PostgreSQL — a fully skipped suite also exits 0, so
   confirm they ran before calling integration coverage green.
 - **No CI.** There is no `.github/`, so nothing checks a PR and `NASSAU-PROCESS.md` §9's CI
@@ -70,13 +70,14 @@ For this repository specifically:
   under their original ids, but all three merge buttons stay enabled, so verify rather than assume
   — `gh pr view <n> --json state,mergeCommit`, then
   `git merge-base --is-ancestor <oid> origin/main`, which answers either shape.
-- **Deployed revision: not answerable yet.** `GET /version` on the agent
-  (`BackerAgent/Program.cs:293`) exists to say which commit a machine runs, but
-  `Tools/VersionInfo.cs` reads `AssemblyMetadata` attributes that nothing injects — the
-  `Directory.Build.props` its doc comment names is not in the repository — so it returns null
-  commit, null branch and `BuildTime` `0001-01-01`, and `BackerInstaller.iss` ships a fixed
-  `AppVersion=1.0`. Until that is fixed, `NASSAU-PROCESS.md` §5 ("before saying a fix is live")
-  has nothing to compare, and no client machine can be asked what it is running.
+- **Deployed revision:** every program knows its version and commit (`Tools.VersionInfo`). The agent
+  answers with them at `GET /version` and writes them into its first log line, YourBacker shows both
+  its own and the agent's in the configuration window, the website shows its own and the server's on
+  the account page. "Commit unknown" means that the build had no git folder; for the server the commit
+  comes from Coolify's `SOURCE_COMMIT`. Uncommitted changes do not show.
+- **The version number** is in `Directory.Build.props`, for all programs and the Windows installer.
+  Raise it in the pull request after which a new installer is handed out: the last number for
+  corrections, the middle one for new features.
 
 ## Project Overview
 

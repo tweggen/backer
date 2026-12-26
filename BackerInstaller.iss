@@ -1,8 +1,20 @@
 ; Backer Installer Script
 
+; The version of the programs being packed, "1.2.3+commit" (see Directory.Build.props).
+; Both have to come from the same build, or one of them is a leftover.
+#define Agent "BackerAgent\bin\Release\net10.0\win-x64\publish\BackerAgent.dll"
+#define Control "YourBacker\bin\Release\net10.0\win-x64\publish\YourBacker.dll"
+#define Build GetStringFileInfo(Agent, "ProductVersion")
+#if Build == "" || Build != GetStringFileInfo(Control, "ProductVersion")
+  #error Publish BackerAgent and YourBacker first, both from the same commit
+#endif
+#define AppVer Copy(Build + "+", 1, Pos("+", Build + "+") - 1)
+
 [Setup]
 AppName=Backer
-AppVersion=1.0
+AppVersion={#AppVer}
+VersionInfoVersion={#AppVer}
+AppComments={#Build}
 DefaultDirName={commonpf}\Backer
 DefaultGroupName=Backer
 OutputDir=output

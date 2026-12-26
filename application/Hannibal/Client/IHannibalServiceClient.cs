@@ -19,6 +19,9 @@ public interface IHannibalServiceClient
      */
     public Task<IdentityUser?> GetUserAsync(int id, CancellationToken cancellationToken);
 
+    /// <summary>What the server was built from.</summary>
+    public Task<Tools.VersionInfo?> GetVersionAsync(CancellationToken cancellationToken);
+
     #endregion
     
     

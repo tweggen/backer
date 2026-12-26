@@ -32,6 +32,7 @@ YourBacker
 │
 └── HTTP REST Endpoints
     ├── GET  /status     → RCloneServiceState
+    ├── GET  /version    → VersionInfo (configuration window)
     ├── GET  /config     → AgentConfig (never the password)
     ├── GET  /transfers  → TransferStatsResult
     ├── PUT  /config     ← AgentConfigUpdate (empty password: keep)

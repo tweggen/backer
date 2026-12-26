@@ -2,10 +2,10 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-        mc:Ignorable="d" d:DesignWidth="400" d:DesignHeight="320"
+        mc:Ignorable="d" d:DesignWidth="400" d:DesignHeight="360"
         x:Class="YourBacker.ConfigWindow"
         Title="Configuration"
-        Height="320" Width="400"
+        Height="360" Width="400"
         WindowStartupLocation="CenterScreen"
         CanResize="False">
     
@@ -92,6 +92,15 @@
                    HorizontalAlignment="Center"
                    IsVisible="False"/>
         
+        <!-- Versions of YourBacker and of the agent -->
+        <TextBlock Grid.Row="8" Grid.ColumnSpan="2"
+                   Name="VersionText"
+                   Foreground="Gray"
+                   FontSize="11"
+                   Margin="5"
+                   TextWrapping="Wrap"
+                   VerticalAlignment="Bottom"/>
+
         <!-- Buttons -->
         <StackPanel Grid.Row="9" Grid.ColumnSpan="2" 
                     Orientation="Horizontal" 
