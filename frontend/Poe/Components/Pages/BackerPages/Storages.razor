@@ -149,7 +149,11 @@ else
                         <button class="btn-delete" @onclick="() => _onDelete(sto)" title="Delete">🗑️</button>
                     </div>
                     <div class="storage-card-footer">
-                        @if (IsCredentialBased(sto.Technology))
+                        @if (StorageName.Error(sto.Technology, sto.UriSchema) != null)
+                        {
+                            <span class="badge bg-warning">Please change the name</span>
+                        }
+                        else if (IsCredentialBased(sto.Technology))
                         {
                             @if (!string.IsNullOrWhiteSpace(sto.Host) && !string.IsNullOrWhiteSpace(sto.Username))
                             {
@@ -162,14 +166,7 @@ else
                         }
                         else if (sto.Technology == LocalStorage.Technology)
                         {
-                            @if (LocalStorage.NameError(sto.UriSchema) == null)
-                            {
-                                <span class="badge bg-success">Configured</span>
-                            }
-                            else
-                            {
-                                <span class="badge bg-warning">Please change the name</span>
-                            }
+                            <span class="badge bg-success">Configured</span>
                         }
                         else
                         {
@@ -338,9 +335,9 @@ else
                             else
                             {
                                 <div class="mb-3">
-                                    <label for="urischema" class="form-label">Root Path (optional):</label>
-                                    <InputText id="urischema" placeholder="/Backups" class="form-control" @bind-Value="_newStorage.UriSchema"/>
-                                    <small class="form-text text-muted">Default folder path in your cloud storage</small>
+                                    <label for="urischema" class="form-label">Storage Name: <span class="text-danger">*</span></label>
+                                    <InputText id="urischema" placeholder="@($"e.g., my-{_newStorage.Technology}")" class="form-control" @bind-Value="_newStorage.UriSchema"/>
+                                    <small class="form-text text-muted">A unique identifier for this storage, not a path: letters, digits, spaces and _ - . + @@</small>
                                 </div>
                                 <div class="mb-3">
                                     <label for="useremail" class="form-label">Account Email: <span class="text-danger">*</span></label>
@@ -664,6 +661,17 @@ else
                 return;
             }
 
+            if (StorageName.Error(_newStorage.Technology, _newStorage.UriSchema) is { } nameError)
+            {
+                _customValidator.AddError(nameof(_newStorage.UriSchema), nameError);
+            }
+            else if (_listStorages?.Any(
+                         s => s.UriSchema.Equals(_newStorage.UriSchema, StringComparison.OrdinalIgnoreCase)) == true)
+            {
+                _customValidator.AddError(nameof(_newStorage.UriSchema),
+                    "A storage with this name already exists. Please choose a unique name.");
+            }
+
             if (IsCredentialBased(_newStorage.Technology))
             {
                 // Validate credential-based storage (SMB, Nextcloud, etc.)
@@ -677,24 +685,6 @@ else
                 if (string.IsNullOrWhiteSpace(_newStorage.Username))
                 {
                     _customValidator.AddError(nameof(_newStorage.Username), $"Username is required for {techName}");
-                }
-                
-                if (string.IsNullOrWhiteSpace(_newStorage.UriSchema))
-                {
-                    _customValidator.AddError(nameof(_newStorage.UriSchema), "Storage Name is required - use a unique identifier like 'nas_admin' or 'server_backup'");
-                }
-                
-                // Check for duplicate: same storage name
-                if (_listStorages != null && !string.IsNullOrWhiteSpace(_newStorage.UriSchema))
-                {
-                    var duplicateName = _listStorages.FirstOrDefault(s => 
-                        s.UriSchema.Equals(_newStorage.UriSchema.Trim(), StringComparison.OrdinalIgnoreCase));
-                    
-                    if (duplicateName != null)
-                    {
-                        _customValidator.AddError(nameof(_newStorage.UriSchema), 
-                            "A storage with this name already exists. Please choose a unique name.");
-                    }
                 }
                 
                 // Check for duplicate: same technology + host + username
@@ -715,11 +705,6 @@ else
             else if (_newStorage.Technology == LocalStorage.Technology)
             {
                 // Validate local storage
-                if (LocalStorage.NameError(_newStorage.UriSchema) is { } nameError)
-                {
-                    _customValidator.AddError(nameof(_newStorage.UriSchema), nameError);
-                }
-
                 if (string.IsNullOrWhiteSpace(_newStorage.Host))
                 {
                     _customValidator.AddError(nameof(_newStorage.Host), "Base path is required for local storage");

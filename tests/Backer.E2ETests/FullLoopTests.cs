@@ -104,6 +104,36 @@ public class FullLoopTests
         return created!.Id;
     }
 
+    /// <summary>rclone distinguishes upper and lower case, so the second one is a new name too.</summary>
+    [SkippableFact]
+    public async Task ARenamedStorage_ReachesTheRunningAgent()
+    {
+        await using var harness = await ArrangeAsync();
+        // Only then it hears of changes. Otherwise it learns the name with the next job.
+        await harness.Agent.WaitForHubStateAsync(HubConnectionState.Connected);
+        var id = await CreateStorageAsync(harness, "before", "");
+        var configFile = Path.Combine(harness.Agent.RCloneConfigDirectory, "backer-rclone.conf");
+
+        foreach (var name in new[] { "renamed", "Renamed" })
+        {
+            var storage = (await harness.Client.GetFromJsonAsync<Storage>($"/api/hannibal/v1/storages/{id}"))!;
+            storage.UriSchema = name;
+            (await harness.Client.PutAsJsonAsync($"/api/hannibal/v1/storages/{id}", storage)).EnsureSuccessStatusCode();
+
+            var end = DateTime.UtcNow.AddSeconds(20);
+            string[] remotes;
+            do
+            {
+                await Task.Delay(100);
+                remotes = (await File.ReadAllLinesAsync(configFile)).Where(line => line.StartsWith('[')).ToArray();
+            } while (!remotes.Contains($"[{name}]") && DateTime.UtcNow < end);
+
+            remotes.Should().Equal($"[{name}]");
+        }
+
+        await harness.Agent.WaitForStateAsync(WorkerRClone.Models.RCloneServiceState.ServiceState.Running);
+    }
+
     [SkippableFact]
     public async Task ARuleCreatedOverRest_BecomesAJobTheAgentRunsAndReports()
     {

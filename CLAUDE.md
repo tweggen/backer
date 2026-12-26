@@ -199,7 +199,9 @@ powershell -ExecutionPolicy Bypass -File contrib\fetch-mingit.ps1
 - **Rule**: Defines what to backup (source/destination endpoints, schedule)
 - **Job**: A single execution instance of a Rule
 - **Storage**: Cloud or local storage configuration (credentials, provider type)
-  - `UriSchema` is its name, and that of the rclone remote, never a path. A **local** storage has its
+  - `UriSchema` is its name, and that of the rclone remote, never a path. `StorageName` has the rules,
+    for all technologies; a new or changed name must follow them and be unique for the user. Old ones
+    may do neither, so saving a storage without renaming it must not fail. A **local** storage has its
     base path in `Host`; without one, paths start at the root. The rules for both, and the uri that
     rclone gets, are in `LocalStorage` (`application/Hannibal/Models/`), used by server, Poe and agent.
     Only agents with the capability `local-base-path` get jobs with a base path

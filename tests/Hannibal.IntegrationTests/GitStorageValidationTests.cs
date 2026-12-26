@@ -140,7 +140,7 @@ public class GitStorageValidationTests : ApiIntegrationTestBase
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         var body = await response.Content.ReadAsStringAsync();
-        body.Should().Contain("UriSchema");
+        body.Should().Contain("storage name");
     }
 
     [SkippableFact]

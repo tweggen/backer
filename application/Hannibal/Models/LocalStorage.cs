@@ -2,8 +2,8 @@ using System.Text.RegularExpressions;
 
 namespace Hannibal.Models;
 
-/** The paths of a job lead nowhere on this computer. Trying again does not help. */
-public class LocalStorageException(string message) : Exception(message);
+/** A storage of a job has an unusable name, or paths that lead nowhere on this computer. Trying again does not help. */
+public class UnusableStorageException(string message) : Exception(message);
 
 /**
  * Rules for a storage of the technology "local": its UriSchema is the name of
@@ -17,15 +17,6 @@ public class LocalStorageException(string message) : Exception(message);
 public static class LocalStorage
 {
     public const string Technology = "local";
-
-    /**
-     * rclone's configNameRe (fs/fspath). Its \w is ASCII only, the one of .NET
-     * is not.
-     */
-    private static readonly Regex _namePattern = new(
-        @"^[0-9A-Za-z_\p{L}\p{N}.+@]+(?:[ -]+[0-9A-Za-z_\p{L}\p{N}.+@-]+)*\z", RegexOptions.Compiled);
-
-    private static readonly Regex _singleLetterPattern = new(@"^[A-Za-z]\z", RegexOptions.Compiled);
 
     private static readonly Regex _drivePattern = new(@"^[A-Za-z]:([/\\]|\z)", RegexOptions.Compiled);
 
@@ -44,23 +35,6 @@ public static class LocalStorage
      * Windows for one on the current drive.
      */
     public static bool IsWindowsBasePath(string basePath) => _windowsBasePathPattern.IsMatch(basePath);
-
-    /** What is wrong with the name of a storage, or null. */
-    public static string? NameError(string name)
-    {
-        if (_singleLetterPattern.IsMatch(name))
-        {
-            return $"The storage name '{name}' must be longer than one letter: on Windows it would be taken for a drive.";
-        }
-
-        if (!_namePattern.IsMatch(name))
-        {
-            return $"The storage name '{name}' may only consist of letters, digits, '_', '.', '+', '@', '-' and spaces," +
-                   " and must not start with '-' or a space, or end with a space. A folder belongs in the base path.";
-        }
-
-        return null;
-    }
 
     /** What is wrong with a base path, or null. */
     public static string? BasePathError(string basePath)
@@ -109,19 +83,30 @@ public static class LocalStorage
      * The agent is the last to see the paths, and checks them once more: the
      * server neither checks what it imports nor the endpoints that a storage
      * already has when it gets a base path.
+     *
+     * The name is checked too, for storages from before the server did that.
+     * rclone takes "/Backups:/x" for a folder of this computer, and "d:/x" on
+     * Windows as well, so a backup would not go to the cloud. Such a name of a
+     * local storage without a base path has always led to its folder and stays.
      */
     public static string RCloneUri(Storage storage, string path)
     {
+        var nameError = StorageName.Error(storage.Technology, storage.UriSchema);
+        if (nameError != null && (storage.Technology != Technology || HasBasePath(storage)))
+        {
+            throw new UnusableStorageException(
+                $"A storage of the type '{storage.Technology}' needs another name, please change it on the website. {nameError}");
+        }
+
         if (!HasBasePath(storage))
         {
             return $"{storage.UriSchema}:/{path}";
         }
 
-        var error = NameError(storage.UriSchema)
-                    ?? BasePathError(storage.Host) ?? EndpointPathError(storage.Host, path);
+        var error = BasePathError(storage.Host) ?? EndpointPathError(storage.Host, path);
         if (error != null)
         {
-            throw new LocalStorageException(error);
+            throw new UnusableStorageException(error);
         }
 
         // On Linux a backslash is part of a name.

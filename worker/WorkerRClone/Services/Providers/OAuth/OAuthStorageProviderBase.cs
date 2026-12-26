@@ -151,7 +151,8 @@ public abstract class OAuthStorageProviderBase : StorageProviderBase
     }
 
     /// <summary>
-    /// Update storage tokens in the database
+    /// Update storage tokens in the database, and nothing else: the user may have
+    /// changed the storage, for instance its name, since we read it.
     /// </summary>
     protected async Task UpdateStorageInDatabaseAsync(Storage storage, CancellationToken cancellationToken)
     {
@@ -159,7 +160,11 @@ public abstract class OAuthStorageProviderBase : StorageProviderBase
         {
             using var scope = ServiceScopeFactory.CreateScope();
             var client = scope.ServiceProvider.GetRequiredService<IHannibalServiceClient>();
-            await client.UpdateStorageAsync(storage.Id, storage, cancellationToken);
+            var current = await client.GetStorageAsync(storage.Id, cancellationToken);
+            current.AccessToken = storage.AccessToken;
+            current.RefreshToken = storage.RefreshToken;
+            current.ExpiresAt = storage.ExpiresAt;
+            await client.UpdateStorageAsync(current.Id, current, cancellationToken);
             Logger.LogInformation($"Updated storage {storage.UriSchema} tokens in database");
         }
         catch (Exception ex)

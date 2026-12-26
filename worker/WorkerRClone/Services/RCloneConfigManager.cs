@@ -11,8 +11,9 @@ public class RCloneConfigManager
     
     // In-memory representation:
     // Dictionary<remoteName, Dictionary<key, value>>
+    // rclone distinguishes upper and lower case in the names of remotes.
     private readonly Dictionary<string, Dictionary<string, string>> _remotes =
-        new(StringComparer.OrdinalIgnoreCase);
+        new(StringComparer.Ordinal);
 
     // ------------------------------------------------------------
     // Save config to file (atomic write)
