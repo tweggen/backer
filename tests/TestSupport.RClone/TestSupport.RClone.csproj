@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net9.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <!-- For RCloneStandIn, which runs as a process of its own. -->
     <OutputType>Exe</OutputType>
     <ImplicitUsings>enable</ImplicitUsings>

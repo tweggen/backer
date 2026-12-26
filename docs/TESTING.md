@@ -1,6 +1,6 @@
 # Testing
 
-Seven test projects, all `net9.0` + xUnit 2.9.2 + FluentAssertions 6.12.0.
+Seven test projects, all `net10.0` + xUnit 2.9.2 + FluentAssertions 6.12.0.
 NSubstitute 5.3.0 is the mocking library (chosen because the vendored
 `external/OAuth2` fork already uses it). The layered design (stub rclone,
 hosted agent, full loop) is documented in `docs/roadmap/planned/plan-e2e-test-harness.md`.
@@ -166,7 +166,7 @@ July 2026 outage, when an expired Azure client secret failed silently.
 ## What is not covered
 
 - No CI. There is no `.github/` directory at all. Note that `BackerControl` is
-  `net9.0-windows`, so a Linux runner cannot build `Backer.sln` as a whole and
+  `net10.0-windows`, so a Linux runner cannot build `Backer.sln` as a whole and
   would need a filtered project list.
 - `Directory.Build.props` does not exist, in the repository or out of it. The
   `AssemblyMetadata` attributes `Tools/VersionInfo.cs` reads are therefore

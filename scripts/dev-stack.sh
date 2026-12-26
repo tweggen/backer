@@ -335,7 +335,7 @@ cmd_up() {
 
     load_jwt_key
 
-    launch "api" "$REPO_ROOT/Api" "bin/Debug/net9.0/Api.dll" "$API_PORT" \
+    launch "api" "$REPO_ROOT/Api" "bin/Debug/net10.0/Api.dll" "$API_PORT" \
         "ASPNETCORE_ENVIRONMENT=Development" \
         "ASPNETCORE_URLS=$API_URL" \
         "Jwt__Key=$JWT_KEY" \
@@ -352,7 +352,7 @@ cmd_up() {
     fi
 
     if [ "$WITH_UI" -eq 1 ]; then
-        launch "ui" "$REPO_ROOT/frontend/Poe" "bin/Debug/net9.0/Poe.dll" "$UI_PORT" \
+        launch "ui" "$REPO_ROOT/frontend/Poe" "bin/Debug/net10.0/Poe.dll" "$UI_PORT" \
             "ASPNETCORE_ENVIRONMENT=Development" \
             "ASPNETCORE_URLS=$UI_URL" \
             "HannibalServiceClient__BaseUrl=$API_URL" \
@@ -372,7 +372,7 @@ cmd_up() {
             rclone_env=("RCloneService__Autostart=false")
         fi
 
-        launch "agent" "$REPO_ROOT/BackerAgent" "bin/Debug/net9.0/BackerAgent.dll" "$AGENT_PORT" \
+        launch "agent" "$REPO_ROOT/BackerAgent" "bin/Debug/net10.0/BackerAgent.dll" "$AGENT_PORT" \
             "ASPNETCORE_ENVIRONMENT=Development" \
             "ASPNETCORE_URLS=$AGENT_URL" \
             "HannibalServiceClient__BaseUrl=$API_URL" \

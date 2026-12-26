@@ -13,24 +13,24 @@ PrivilegesRequired=admin
 
 [Files]
 ; Service binary (publish output from BackerAgent)
-Source: "BackerAgent\bin\Release\net9.0\win-x64\publish\*"; \
+Source: "BackerAgent\bin\Release\net10.0\win-x64\publish\*"; \
     DestDir: "{app}\service"; \
     Flags: ignoreversion recursesubdirs
 ; Deploy a default appsettings.json into ProgramData\Backer
-Source: "BackerAgent\bin\Release\net9.0\win-x64\publish\appsettings.json"; \
+Source: "BackerAgent\bin\Release\net10.0\win-x64\publish\appsettings.json"; \
     DestDir: "{commonappdata}\Backer"; \
     Flags: ignoreversion
 ; Control app binary (publish output from YourBacker - cross-platform Avalonia app)
-Source: "YourBacker\bin\Release\net9.0\win-x64\publish\*"; \
+Source: "YourBacker\bin\Release\net10.0\win-x64\publish\*"; \
     DestDir: "{app}\control"; \
     Flags: ignoreversion recursesubdirs
 
 ; Named once more so that the compile fails with "no files found matching" when a
 ; program was published without .NET. Such a program does not start on a computer
-; without .NET 9, nor over an earlier version that brought its own.
-Source: "BackerAgent\bin\Release\net9.0\win-x64\publish\hostfxr.dll"; \
+; without .NET, nor over an earlier version that brought its own.
+Source: "BackerAgent\bin\Release\net10.0\win-x64\publish\hostfxr.dll"; \
     DestDir: "{app}\service"; Flags: ignoreversion
-Source: "YourBacker\bin\Release\net9.0\win-x64\publish\hostfxr.dll"; \
+Source: "YourBacker\bin\Release\net10.0\win-x64\publish\hostfxr.dll"; \
     DestDir: "{app}\control"; Flags: ignoreversion
 
 ; Rclone tool

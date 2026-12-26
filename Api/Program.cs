@@ -18,7 +18,7 @@ using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
-using Microsoft.OpenApi.Models;
+using Microsoft.OpenApi;
 using Tools;
 
 
@@ -47,19 +47,9 @@ builder.Services.AddSwaggerGen(opt =>
         Scheme = "bearer"
     });
     
-    opt.AddSecurityRequirement(new OpenApiSecurityRequirement
+    opt.AddSecurityRequirement(document => new OpenApiSecurityRequirement
     {
-        {
-            new OpenApiSecurityScheme
-            {
-                Reference = new OpenApiReference
-                {
-                    Type=ReferenceType.SecurityScheme,
-                    Id="Bearer"
-                }
-            },
-            new string[]{}
-        }
+        [new OpenApiSecuritySchemeReference("Bearer", document)] = []
     });
 });
 builder.Services.AddHealthChecks();
@@ -228,8 +218,7 @@ app.MapPost("/api/authb/v1/token", async (
         return result;
     })
     .DisableAntiforgery()
-    .WithName("Token")
-    .WithOpenApi();
+    .WithName("Token");
 
 
 app.MapGet("/api/hannibal/v1/users/{id}", async (
@@ -253,8 +242,7 @@ app.MapGet("/api/hannibal/v1/users/{id}", async (
         }
     })
     .RequireAuthorization()
-    .WithName("GetUser")
-    .WithOpenApi();
+    .WithName("GetUser");
 
 
 // Tells the web frontend whether to offer signing up.
@@ -263,8 +251,7 @@ app.MapGet("/api/authb/v1/registration", (IConfiguration configuration) =>
         {
             Enabled = configuration.GetValue<bool>("Registration:Enabled")
         }))
-    .WithName("GetRegistrationStatus")
-    .WithOpenApi();
+    .WithName("GetRegistrationStatus");
 
 
 app.MapDelete("/api/authb/v1/deleteUser", async (
@@ -288,8 +275,7 @@ app.MapDelete("/api/authb/v1/deleteUser", async (
     })
     .RequireAuthorization()
     .DisableAntiforgery()
-    .WithName("DeleteUser")
-    .WithOpenApi();
+    .WithName("DeleteUser");
 
 
 #region OAuth2
@@ -309,8 +295,7 @@ app.MapPost("/api/hannibal/v1/users/triggerOAuth2", async (
     }
 })
 .RequireAuthorization()
-.WithName("TriggerOAuth2")
-.WithOpenApi();
+.WithName("TriggerOAuth2");
 
 
 app.MapGet("/api/hannibal/v1/users/processOAuth2Result", async (
@@ -364,8 +349,7 @@ app.MapGet("/api/hannibal/v1/rules/{ruleId}", async (
     }
 })
 .RequireAuthorization()
-.WithName("GetRule")
-.WithOpenApi();
+.WithName("GetRule");
 
 
 app.MapPost("/api/hannibal/v1/rules", async (
@@ -388,8 +372,7 @@ app.MapPost("/api/hannibal/v1/rules", async (
     }
 })
 .RequireAuthorization()
-.WithName("CreateRule")
-.WithOpenApi();
+.WithName("CreateRule");
 
 
 app.MapGet("/api/hannibal/v1/rules", async (
@@ -412,8 +395,7 @@ app.MapGet("/api/hannibal/v1/rules", async (
     return rules is not null ? Results.Ok(rules) : Results.Ok(new List<Rule>());
 })
 .RequireAuthorization()
-.WithName("GetRules")
-.WithOpenApi();
+.WithName("GetRules");
 
 app.MapGet("/api/hannibal/v1/rule-states", async (
     IHannibalService hannibalService,
@@ -423,8 +405,7 @@ app.MapGet("/api/hannibal/v1/rule-states", async (
     return Results.Ok(states);
 })
 .RequireAuthorization()
-.WithName("GetRuleStates")
-.WithOpenApi();
+.WithName("GetRuleStates");
 
 
 app.MapPut("/api/hannibal/v1/rules/{id}", async (
@@ -448,8 +429,7 @@ app.MapPut("/api/hannibal/v1/rules/{id}", async (
         }
     })
     .RequireAuthorization()
-    .WithName("UpdateRule")
-    .WithOpenApi();
+    .WithName("UpdateRule");
 
 
 app.MapDelete("/api/hannibal/v1/rules/{id}", async (
@@ -468,8 +448,7 @@ app.MapDelete("/api/hannibal/v1/rules/{id}", async (
         }
     })
     .RequireAuthorization()
-    .WithName("DeleteRule")
-    .WithOpenApi();
+    .WithName("DeleteRule");
 
 app.MapPost("/api/hannibal/v1/rules/{id}/run", async (
     IHannibalService hannibalService,
@@ -491,8 +470,7 @@ app.MapPost("/api/hannibal/v1/rules/{id}/run", async (
     }
 })
 .RequireAuthorization()
-.WithName("RunRule")
-.WithOpenApi();
+.WithName("RunRule");
     
     
 
@@ -520,8 +498,7 @@ app.MapGet("/api/hannibal/v1/jobs/{jobId}", async (
     }
 })
 .RequireAuthorization()
-.WithName("GetJob")
-.WithOpenApi();
+.WithName("GetJob");
 
 
 app.MapGet("/api/hannibal/v1/jobs", async (
@@ -546,8 +523,7 @@ app.MapGet("/api/hannibal/v1/jobs", async (
     return jobs is not null ? Results.Ok(jobs) : Results.Ok(new List<Job>());
 })
 .RequireAuthorization()
-.WithName("GetJobs")
-.WithOpenApi();
+.WithName("GetJobs");
 
 
 app.MapDelete("/api/hannibal/v1/jobs", async (
@@ -568,8 +544,7 @@ app.MapPut("/api/hannibal/v1/jobs/operation", async (
     return Results.Ok();
 })
 .RequireAuthorization()
-.WithName("UpdateJobsOperation")
-.WithOpenApi();
+.WithName("UpdateJobsOperation");
 
 
 app.MapPost("/api/hannibal/v1/acquireNextJob", async (
@@ -588,8 +563,7 @@ app.MapPost("/api/hannibal/v1/acquireNextJob", async (
     }
 })
 .RequireAuthorization()
-.WithName("AcquireNextJob")
-.WithOpenApi();
+.WithName("AcquireNextJob");
 
 
 app.MapPost("/api/hannibal/v1/reportJob", async (
@@ -601,8 +575,7 @@ app.MapPost("/api/hannibal/v1/reportJob", async (
     return Results.Ok(result);
 })
 .RequireAuthorization()
-.WithName("ReportJob")
-.WithOpenApi();
+.WithName("ReportJob");
 
 #endregion
 
@@ -619,8 +592,7 @@ app.MapPost("/api/hannibal/v1/shutdown", async (
     return Results.Ok(shutdownResult);
 })
 .RequireAuthorization()
-.WithName("Shutdown")
-.WithOpenApi();
+.WithName("Shutdown");
 
 #endregion
 
@@ -638,8 +610,7 @@ app.MapGet("/api/hannibal/v1/storages", async (
         return Results.Ok(result);
     })
     .RequireAuthorization()
-    .WithName("GetStorages")
-    .WithOpenApi();
+    .WithName("GetStorages");
 
     
 app.MapGet("/api/hannibal/v1/storages/{id}", async (
@@ -658,8 +629,7 @@ app.MapGet("/api/hannibal/v1/storages/{id}", async (
         }
     })
     .RequireAuthorization()
-    .WithName("GetStorage")
-    .WithOpenApi();
+    .WithName("GetStorage");
 
     
 app.MapPut("/api/hannibal/v1/storages/{id}", async (
@@ -683,8 +653,7 @@ app.MapPut("/api/hannibal/v1/storages/{id}", async (
         }
     })
     .RequireAuthorization()
-    .WithName("UpdateStorage")
-    .WithOpenApi();
+    .WithName("UpdateStorage");
 
 
 app.MapPost("/api/hannibal/v1/storages", async (
@@ -703,8 +672,7 @@ app.MapPost("/api/hannibal/v1/storages", async (
         }
     })
     .RequireAuthorization()
-    .WithName("CreateStorage")
-    .WithOpenApi();
+    .WithName("CreateStorage");
 
 
 app.MapDelete("/api/hannibal/v1/storages/{id}", async (
@@ -723,8 +691,7 @@ app.MapDelete("/api/hannibal/v1/storages/{id}", async (
         }
     })
     .RequireAuthorization()
-    .WithName("DeleteStorage")
-    .WithOpenApi();
+    .WithName("DeleteStorage");
 
 #endregion
 
@@ -742,8 +709,7 @@ app.MapGet("/api/hannibal/v1/endpoints", async (
     return Results.Ok(result);
 })
 .RequireAuthorization()
-.WithName("GetEndpoints")
-.WithOpenApi();
+.WithName("GetEndpoints");
 
     
 app.MapGet("/api/hannibal/v1/endpoints/{name}", async (
@@ -762,8 +728,7 @@ app.MapGet("/api/hannibal/v1/endpoints/{name}", async (
     }
 })
 .RequireAuthorization()
-.WithName("GetEndpoint")
-.WithOpenApi();
+.WithName("GetEndpoint");
 
     
 app.MapPut("/api/hannibal/v1/endpoints/{id}", async (
@@ -787,8 +752,7 @@ app.MapPut("/api/hannibal/v1/endpoints/{id}", async (
     }
 })
 .RequireAuthorization()
-.WithName("UpdateEndpoint")
-.WithOpenApi();
+.WithName("UpdateEndpoint");
 
 
 app.MapPost("/api/hannibal/v1/endpoints", async (
@@ -811,8 +775,7 @@ app.MapPost("/api/hannibal/v1/endpoints", async (
     }
 })
 .RequireAuthorization()
-.WithName("CreateEndpoint")
-.WithOpenApi();
+.WithName("CreateEndpoint");
 
 
 app.MapDelete("/api/hannibal/v1/endpoints/{id}", async (
@@ -831,8 +794,7 @@ app.MapDelete("/api/hannibal/v1/endpoints/{id}", async (
     }
 })
 .RequireAuthorization()
-.WithName("DeleteEndpoint")
-.WithOpenApi();
+.WithName("DeleteEndpoint");
 
 #endregion
 
@@ -852,8 +814,7 @@ app.MapGet("/api/hannibal/v1/config/export", async (
         return Results.Ok(result);
     })
     .RequireAuthorization()
-    .WithName("ExportConfig")
-    .WithOpenApi();
+    .WithName("ExportConfig");
 
     
 app.MapPost("/api/hannibal/v1/config/import", async (
@@ -865,8 +826,7 @@ app.MapPost("/api/hannibal/v1/config/import", async (
         return Results.Ok(result);
     })
     .RequireAuthorization()
-    .WithName("ImportConfig")
-    .WithOpenApi();
+    .WithName("ImportConfig");
 
 #endregion
 

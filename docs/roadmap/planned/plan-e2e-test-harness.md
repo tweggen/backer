@@ -190,7 +190,7 @@ Small, named, and each one gated. Nothing else in production code changes.
    `SchedulerMode.{Removed, Enabled}` and `HubMode.{Recording, Real}` —
    defaulting to today's behaviour so the existing 28 tests are untouched.
    Full-loop tests select `Enabled` + `Real`.
-5. `RuleScheduler`: inject `TimeProvider` (built into .NET 9) and replace the
+5. `RuleScheduler`: inject `TimeProvider` (built into .NET) and replace the
    ten `DateTime.UtcNow` reads. `ScheduleCalculator` needs no change — it
    already receives `now`. Deferred to Gate 4, where it is actually needed.
 6. `ConfigHelper<TOptions>`: optional `configDirectory` parameter, defaulting
