@@ -368,10 +368,12 @@ public class RuleScheduler : BackgroundService, ISchedulerEventPublisher
         /*
          * A failed run may have left the folder incomplete, or the one before it. A silent
          * agent's job has failed as well, but still has an owner. That one does not count:
-         * its computer may be switched off for weeks.
+         * its computer may be switched off for weeks. Neither do rules in a cycle with this
+         * one: if both have failed, none of them would try again.
          */
+        var writersOutsideCycle = writers.Where(id => !DependsOn(id, due.RuleId)).ToArray();
         blocking.AddRange(await context.RuleStates
-            .Where(rs => writers.Contains(rs.RuleId)
+            .Where(rs => writersOutsideCycle.Contains(rs.RuleId) && rs.RecentJob.EndBy > now
                          && rs.RecentJob.State == Job.JobState.DoneFailure && rs.RecentJob.Owner == "")
             .Select(rs => rs.RuleId)
             .ToListAsync(cancellationToken));
@@ -588,8 +590,11 @@ public class RuleScheduler : BackgroundService, ISchedulerEventPublisher
             Owner = "",
             State = Job.JobState.Ready,
             StartFrom = now,
-            // Until then, a job that waits also holds up the rules that read what it writes.
-            EndBy = now + MaxPrecedence,
+            // Until then, a job that waits or has failed also holds up the rules that read
+            // what it writes. Trying again does not start the day again.
+            EndBy = state?.RecentJob is { State: Job.JobState.DoneFailure, Owner: "" } last
+                ? last.EndBy
+                : now + MaxPrecedence,
             SourceEndpoint = rule.SourceEndpoint,
             DestinationEndpoint = rule.DestinationEndpoint,
             Status = 0

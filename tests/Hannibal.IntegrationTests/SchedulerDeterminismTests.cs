@@ -526,6 +526,94 @@ public class SchedulerDeterminismTests : ApiIntegrationTestBase
     }
 
     /// <summary>
+    /// The first failure is more than a day ago. Neither the last failed job nor its
+    /// repetition may hold up the dependant for another day, or an hourly rule would run
+    /// once a day only.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ARuleThatFailsForDays_DoesNotHoldUpItsDependantEveryDay(bool isRepeated)
+    {
+        var t0 = DateTime.UtcNow;
+        Fixture.SkipIfUnavailable();
+        await Fixture.ResetAsync();
+
+        int ruleAId, ruleCId;
+        DateTime endBy;
+        await using (var context = Fixture.CreateContext())
+        {
+            var (ruleA, ruleC) = _buildDependentRulePair(context, "days-user", "days", TimeSpan.FromDays(7));
+            ruleA.MinRetryTime = isRepeated ? TimeSpan.FromMinutes(1) : TimeSpan.FromDays(7);
+            context.Rules.AddRange(ruleA, ruleC);
+            var failed = _buildJob("days-user", "days", ruleA, ruleA.SourceEndpoint, ruleA.DestinationEndpoint,
+                Job.JobState.DoneFailure, owner: "", lastReported: t0.AddHours(-25));
+            context.Jobs.Add(failed);
+            context.RuleStates.Add(new RuleState { Rule = ruleA, RecentJob = failed, ExpiredAfter = t0 });
+            await context.SaveChangesAsync();
+            (ruleAId, ruleCId, endBy) = (ruleA.Id, ruleC.Id, failed.EndBy);
+        }
+
+        await using (var harness = CreateHarness(t0))
+        {
+            await harness.StartAsync();
+            await WaitUntilAsync(async () => await _countJobsForRuleAsync(ruleCId) == 1, "the failed rule holds it up");
+            (await _countJobsForRuleAsync(ruleAId)).Should().Be(isRepeated ? 2 : 1);
+            await using var context = Fixture.CreateContext();
+            (await context.Jobs.Where(j => j.FromRuleId == ruleAId).Select(j => j.EndBy).ToListAsync())
+                .Should().OnlyContain(e => (e - endBy).Duration() < TimeSpan.FromSeconds(1));
+        }
+
+        await Fixture.ResetAsync();
+    }
+
+    /// <summary>
+    /// The network was down while two folders were copied to each other. Both have to try
+    /// again, one after the other.
+    /// </summary>
+    [SkippableFact]
+    public async Task RulesInACycle_ThatBothFailed_TryAgain()
+    {
+        var t0 = DateTime.UtcNow;
+        Fixture.SkipIfUnavailable();
+        await Fixture.ResetAsync();
+
+        await using (var context = Fixture.CreateContext())
+        {
+            var (a, b) = (_addStorage(context, "both-user"), _addStorage(context, "both-user"));
+            foreach (var rule in new[]
+                     {
+                         _addRule(context, "both-user", (a, "data"), (b, "data")),
+                         _addRule(context, "both-user", (b, "data"), (a, "data"))
+                     })
+            {
+                rule.MinRetryTime = TimeSpan.FromMinutes(5);
+                var failed = _buildJob("both-user", "both", rule, rule.SourceEndpoint, rule.DestinationEndpoint,
+                    Job.JobState.DoneFailure, owner: "", lastReported: t0.AddHours(-1));
+                context.Jobs.Add(failed);
+                context.RuleStates.Add(new RuleState { Rule = rule, RecentJob = failed, ExpiredAfter = t0 });
+            }
+
+            await context.SaveChangesAsync();
+        }
+
+        await using (var harness = CreateHarness(t0))
+        {
+            await harness.StartAsync();
+            await using var context = Fixture.CreateContext();
+            var repeated = context.Jobs.Where(j => j.Tag != "both");
+            await WaitUntilAsync(async () => await repeated.CountAsync() == 1, "neither tries again");
+
+            await _updateJobsAsync(j => j.State = Job.JobState.DoneSuccess, await repeated.Select(j => j.FromRuleId).SingleAsync());
+            harness.Clock.Advance(TimeSpan.FromMinutes(1));
+            await harness.WakeAsync();
+            await WaitUntilAsync(async () => await repeated.CountAsync() == 2, "the other one does not try again");
+        }
+
+        await Fixture.ResetAsync();
+    }
+
+    /// <summary>
     /// A rule whose source is missing fails again and again. Of these jobs only the last
     /// one stays, or the list would grow by one each minute. A silent agent may still come
     /// back to its job.

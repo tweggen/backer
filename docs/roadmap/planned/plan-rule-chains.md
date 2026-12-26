@@ -121,8 +121,8 @@ because the source folder does not exist, it has failed, and the rule tries agai
 `MinRetryTime`. Before, such a job came back at once and without end. A job that was interrupted still
 goes back to waiting, and so does one that could not be started and an ordinary failure of git.
 
-A rule that failed holds up those that read from it like a waiting job does (D5), until it succeeds. *(Found
-in the review: without this, a Sync deleted files when the job before it had been interrupted and its
+A rule that failed holds up those that read from it like a waiting job does (D5): until it succeeds, for
+one day from its first failure at most, and not within a cycle. *(Found in the review: without this, a Sync deleted files when the job before it had been interrupted and its
 repetition did not find the source)* Of a rule that fails again and again, only the last failed job stays in
 the list.
 
