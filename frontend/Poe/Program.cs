@@ -80,7 +80,7 @@ builder.Services.Configure<ForwardedHeadersOptions>(options =>
     options.ForwardedHeaders = ForwardedHeaders.XForwardedProto | ForwardedHeaders.XForwardedHost;
     options.RequireHeaderSymmetry = false;
     options.ForwardLimit = null; // Remove limit on number of forwarders
-    options.KnownNetworks.Clear(); // Optional: trust all
+    options.KnownIPNetworks.Clear(); // Optional: trust all
     options.KnownProxies.Clear();  // Optional: trust all
 });
 

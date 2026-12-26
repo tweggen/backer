@@ -22,15 +22,15 @@ For this repository specifically:
   `NASSAU-PROCESS.md` §3.4 leaves it empty and every build stops with
   `error MSB3202: The project file … was not found`. Run
   `git submodule update --init --recursive` in the new worktree before anything else.
-- **The SDK is pinned.** `global.json` asks for `9.0.302`; with only the .NET 10 SDK present every
-  `dotnet` command fails with "A compatible .NET SDK was not found" before it reads a single
-  project. That exact patch need not be installed: `latestPatch` roll-forward accepts any later
-  9.0.3xx, so the band is the real requirement and the pin is a floor, not the version you will
-  run — check with `dotnet --list-sdks` before concluding the pin is wrong.
+- **The SDK has to be a .NET 10 one.** `global.json` asks for `10.0.100` with `latestFeature`
+  roll-forward, so any 10.0 SDK will do. With none, every `dotnet` command fails with "A compatible
+  .NET SDK was not found" before it reads a single project — check with `dotnet --list-sdks`.
+- **Packages with known vulnerabilities** show up as `NU1903` in any build, indirect ones included.
+  `dotnet list <project> package --vulnerable --include-transitive` names them all.
 - **Test before a PR: one project per `dotnet test`.** A `dotnet test` naming more than one
   project fails with `MSB1008: Only one project can be specified`. This file and
   `docs/TESTING.md` each documented such a command until 2026-12-24; neither had ever worked.
-  On Linux `dotnet test Backer.sln` cannot run at all — `BackerControl` targets `net9.0-windows`
+  On Linux `dotnet test Backer.sln` cannot run at all — `BackerControl` targets `net10.0-windows`
   and stops the build with `NETSDK1100` — so run the projects your change touched, one at a time:
   `for p in Hannibal.Tests WorkerRClone.Tests Tools.Tests WorkerGit.Tests; do dotnet test tests/$p/; done`.
   Seven failures on Linux are expected and are not yours, from exactly two causes. Two
@@ -130,10 +130,10 @@ dotnet publish YourBacker\YourBacker.csproj  -c Release -r win-x64
 
 ## Technology Stack
 
-- **.NET 9.0** (`global.json` pins SDK `9.0.302`; a later 9.0.3xx rolls forward)
+- **.NET 10** (supported until 2028-11-14; `global.json` accepts any 10.0 SDK)
 - **Blazor Server** for web frontend (Poe)
 - **Avalonia** for cross-platform desktop (YourBacker)
-- **Entity Framework Core 9.0** with PostgreSQL
+- **Entity Framework Core 10** with PostgreSQL
 - **SignalR** for real-time communication
 - **xUnit + FluentAssertions** for testing
 
@@ -181,7 +181,7 @@ dotnet publish YourBacker\YourBacker.csproj  -c Release -r win-x64
 | WorkerGit | `worker/WorkerGit/` | Git mirror engine, cache manager, guarded `git` CLI runner |
 | Poe | `frontend/Poe/` | Blazor Server web frontend |
 | YourBacker | `YourBacker/` | Avalonia cross-platform desktop control app |
-| BackerControl | `BackerControl/` | WPF (`net9.0-windows`) twin of YourBacker — same `ConfigWindow`, `TransferWindow`, `TransferManager`, `FileTransferViewModel`, `FileTransferStats`. It is in `Backer.sln`, which is why `dotnet build Backer.sln` cannot run on Linux (`NETSDK1100`) |
+| BackerControl | `BackerControl/` | WPF (`net10.0-windows`) twin of YourBacker — same `ConfigWindow`, `TransferWindow`, `TransferManager`, `FileTransferViewModel`, `FileTransferStats`. It is in `Backer.sln`, which is why `dotnet build Backer.sln` cannot run on Linux (`NETSDK1100`) |
 | Tools | `Tools/` | Shared utilities (auth handlers, token services) |
 | Hannibal.Tests | `tests/Hannibal.Tests/` | Unit tests: scheduling, path overlap, OAuth2 client, migration-snapshot drift |
 | WorkerRClone.Tests | `tests/WorkerRClone.Tests/` | Unit tests: password obscurer, Graph provider |
