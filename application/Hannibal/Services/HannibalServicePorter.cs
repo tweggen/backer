@@ -468,12 +468,18 @@ public partial class HannibalService
             if (!storageIdMap.TryGetValue(exp.StorageRef, out var storageId))
             {
                 // Try to find existing storage by UriSchema
-                var existingStorage = await _storagesOf(_currentUser.Id)
-                    .FirstOrDefaultAsync(s => s.UriSchema == exp.StorageRef, cancellationToken);
-                
-                if (existingStorage != null)
+                var sameName = await _storagesOf(_currentUser.Id)
+                    .Where(s => s.UriSchema == exp.StorageRef)
+                    .ToListAsync(cancellationToken);
+                if (sameName.Count > 1)
                 {
-                    storageId = existingStorage.Id;
+                    throw new ArgumentException(
+                        $"It is not clear which storage '{exp.StorageRef}' the endpoint '{exp.Name}' belongs to: there is more than one.");
+                }
+
+                if (sameName.Count == 1)
+                {
+                    storageId = sameName[0].Id;
                 }
                 else
                 {

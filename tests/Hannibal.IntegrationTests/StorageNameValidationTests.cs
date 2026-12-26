@@ -135,6 +135,36 @@ public class StorageNameValidationTests : ApiIntegrationTestBase
     }
 
 
+    /// <summary>The storages may be missing in the file, when somebody has edited it.</summary>
+    [SkippableTheory]
+    [InlineData("", false)]
+    [InlineData("cloud", true)]
+    public async Task AnImportedEndpoint_NeedsOneStorageOfThatName(string storageName, bool isAccepted)
+    {
+        await ArrangeAsync();
+        var (client, userId) = await _newUserAsync("name-endpoint");
+        await using (var context = Fixture.CreateContext())
+        {
+            context.Storages.AddRange(new[] { "", "", "cloud" }.Select(
+                existing => new Storage { UserId = userId, Technology = "onedrive", UriSchema = existing }));
+            await context.SaveChangesAsync();
+        }
+
+        var response = await client.PostAsJsonAsync("/api/hannibal/v1/config/import", new ConfigImportRequest
+        {
+            ConfigJson = JsonSerializer.Serialize(new ConfigExport
+            {
+                Endpoints = [new EndpointExport { Name = "pictures", Path = "Pictures", StorageRef = storageName }]
+            }),
+            MergeStrategy = MergeStrategy.UpdateExisting
+        });
+
+        var result = (await response.Content.ReadFromJsonAsync<ImportResult>())!;
+        result.EndpointsCreated.Should().Be(isAccepted ? 1 : 0);
+        result.Errors.Should().HaveCount(isAccepted ? 0 : 1);
+    }
+
+
     private async Task<(HttpClient Client, string UserId)> _newUserAsync(string name)
     {
         var email = UniqueEmail(name);
