@@ -94,7 +94,7 @@ Dispatcher.UIThread.Post(() => UpdateUI());
 ## Dependencies
 
 - **Avalonia** v11.2.3 - UI framework with Fluent theme
-- **Microsoft.AspNetCore.SignalR.Client** v9.0.7 - Real-time communication
+- **Microsoft.AspNetCore.SignalR.Client** v9.0.23 - Real-time communication
 - **CommunityToolkit.Mvvm** v8.4.0 - MVVM helpers
 - **WorkerRClone** (project reference) - Shared models
 

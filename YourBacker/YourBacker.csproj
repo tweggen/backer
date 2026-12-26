@@ -37,7 +37,7 @@
         <PackageReference Include="Avalonia.Diagnostics" Version="11.2.3" Condition="'$(Configuration)' == 'Debug'" />
         
         <!-- SignalR client - same as WPF version -->
-        <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" Version="9.0.7" />
+        <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" Version="9.0.23" />
         
         <!-- CommunityToolkit for better MVVM support -->
         <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.0" />
