@@ -21,8 +21,8 @@ internal static class RuleChain
 
     /// <summary>
     /// Records that a job has ended, on its rule and on those that read from its destination.
-    /// The caller saves. Returns the ids of these readers. Rules in a cycle with this one are
-    /// not among them: they would keep each other running, or wait for each other.
+    /// The caller saves. Returns the ids of the rules to look at again. Rules in a cycle with this
+    /// one are not among them: they would keep each other running, or wait for each other.
     /// </summary>
     /// <param name="isComplete">Whether the job came to its end, with or without errors.</param>
     public static async Task<List<int>> RecordEndAsync(
@@ -72,10 +72,14 @@ internal static class RuleChain
                 .Where(j => j.Operation == Rule.RuleOperation.Sync && !j.AcceptsIncompleteSource)
                 .Include(j => j.SourceEndpoint)
                 .ToListAsync(cancellationToken);
-            context.Jobs.RemoveRange(waitingSyncs.Where(j =>
+            var withdrawn = waitingSyncs.Where(j =>
                 j.FromRuleId != rule.Id
                 && HannibalService.PathsOverlap(HannibalService.EndpointKey(j.SourceEndpoint), destination)
-                && !dependencies.DependsOn(rule.Id, j.FromRuleId, isWritingOnly: true)));
+                && !dependencies.DependsOn(rule.Id, j.FromRuleId, isWritingOnly: true)).ToList();
+            context.Jobs.RemoveRange(withdrawn);
+
+            // Also those that read from somewhere else by now: they need a new job.
+            readers = readers.Union(withdrawn.Select(j => j.FromRuleId)).ToList();
         }
 
         return readers;

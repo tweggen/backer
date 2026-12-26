@@ -344,34 +344,6 @@ public class RuleChainTests : RuleTestBase
 
 
     /// <summary>
-    /// The writer gets another destination while its job is running. Nobody but this job knows
-    /// that the rules at the old one have to be looked at again when it ends.
-    /// </summary>
-    [SkippableFact]
-    public Task A_writer_that_has_moved_frees_the_rules_at_its_old_destination() => _runTestAsync(async world =>
-    {
-        var (writer, _, copy) = await _failWriterAsync(world);
-        await _jobsStayAsync(copy, Done);
-        await _shiftTimeAsync(TimeSpan.FromDays(1.1));
-        await _runAsync(world.Client, writer);
-        await _waitForJobsAsync(writer, Done, Failed, Ready);
-        await _letTimePassAsync(world, TimeSpan.Zero, copy);
-        await _jobsStayAsync(copy, Done);
-        await using (var context = Fixture.CreateContext())
-        {
-            var elsewhere = await context.Rules.Where(r => r.Id == copy).Select(r => r.DestinationEndpointId).SingleAsync();
-            await context.Rules.Where(r => r.Id == writer).ExecuteUpdateAsync(
-                set => set.SetProperty(r => r.DestinationEndpointId, elsewhere));
-        }
-
-        await world.Scheduler.PublishEventAsync(
-            new RuleChangedEvent { RuleId = writer, ChangeType = RuleChangeType.Updated });
-        await _finishJobAsync(world.Client, writer, Done);
-        await _waitForJobsAsync(copy, Done, Ready);
-    });
-
-
-    /// <summary>
     /// The job was created when all was well, and its computer was switched off. It must not
     /// get to an agent after the folder has become incomplete.
     /// </summary>
@@ -591,8 +563,34 @@ public class RuleChainTests : RuleTestBase
              response.IsSuccessStatusCode;
              response = await _acquireAsync(world.Client))
         {
-            (await response.Content.ReadFromJsonAsync<Job>())!.FromRuleId.Should().NotBe(sync);
+            (await response.Content.ReadFromJsonAsync<Job>())!.Id.Should().NotBe(jobId);
         }
+    });
+
+
+    /// <summary>
+    /// Its job is withdrawn, although it reads from another folder by now. Nothing but the end of
+    /// the writer's job tells the scheduler to look at it again.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData("reader")]
+    [InlineData("writer")]
+    public Task A_rule_whose_job_was_withdrawn_gets_another_one(string changed) => _runTestAsync(async world =>
+    {
+        var writer = await _addDoneRuleAsync(world, "/a", "/b");
+        var sync = await _addDoneRuleAsync(world, "/b", "/c", Rule.RuleOperation.Sync);
+        var other = await _addDoneRuleAsync(world, "/x", "/y");
+        await _readyJobAsync(world, writer);
+        var writingJobId = await _setStateAsync(writer, Job.JobState.Executing);
+        var jobId = await _readyJobAsync(world, sync);
+
+        await (changed == "reader" ? _changeRuleAsync(sync, "from /x") : _changeRuleAsync(writer, "to /y"));
+        // Some other rule runs, for which the scheduler looks up who reads what by now.
+        await _readyJobAsync(world, other);
+
+        await _reportAsync(world.Client, writingJobId, Failed);
+        await _waitUntilAsync(async () => (await _jobIdsAsync(sync)).Any(id => id > jobId), sync);
+        (await _jobIdsAsync(sync)).Should().NotContain(jobId);
     });
 
 
