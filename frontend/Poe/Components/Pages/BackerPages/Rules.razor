@@ -397,7 +397,7 @@ else
         {
             return $"⏸ Held back: the last job of {others} did not finish, so files may be missing in the source, "
                    + "and this Sync would delete them at the destination. "
-                   + $"It runs again after {others} has succeeded. “Run now” starts it anyway.";
+                   + $"It runs again after {others} has succeeded, which a rule with the operation “Nop” never does. “Run now” starts it anyway.";
         }
 
         if (state.NextRun == null)

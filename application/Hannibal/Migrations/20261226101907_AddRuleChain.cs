@@ -22,6 +22,21 @@ namespace Hannibal.Migrations
                 table: "Rules",
                 type: "timestamp with time zone",
                 nullable: true);
+
+            migrationBuilder.AddColumn<bool>(
+                name: "AcceptsIncompleteSource",
+                table: "Jobs",
+                type: "boolean",
+                nullable: false,
+                defaultValue: false);
+
+            // What is known of the time before: rules whose last job has failed (3), unless it did nothing (0).
+            migrationBuilder.Sql(
+                """
+                UPDATE "Rules" SET "IncompleteSince" = job."LastReported"
+                FROM "RuleStates" state JOIN "Jobs" job ON job."Id" = state."RecentJobId"
+                WHERE state."RuleId" = "Rules"."Id" AND job."State" = 3 AND job."Operation" <> 0;
+                """);
         }
 
         /// <inheritdoc />
@@ -34,6 +49,10 @@ namespace Hannibal.Migrations
             migrationBuilder.DropColumn(
                 name: "SourceChangedAt",
                 table: "Rules");
+
+            migrationBuilder.DropColumn(
+                name: "AcceptsIncompleteSource",
+                table: "Jobs");
         }
     }
 }

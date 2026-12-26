@@ -303,7 +303,7 @@ public partial class HannibalService
 
             if (reason != ScheduleReason.JobInProgress)
             {
-                var writers = RuleChain.IncompleteWriters(rule, rules, dependencies).Select(r => r.Id).ToHashSet();
+                var writers = RuleChain.IncompleteWriters(rule.Id, rule.Operation, rules, dependencies).Select(r => r.Id).ToHashSet();
                 dto.IsHeldBack = writers.Count > 0;
                 if (!dto.IsHeldBack && due.Contains(rule.Id))
                 {

@@ -42,8 +42,8 @@ For this repository specifically:
   in `Backer.E2ETests`. Those five are Windows-only by construction, not broken code. Green
   otherwise; all seven suites measured on Linux 2026-12-26 against a local PostgreSQL:
   `Hannibal.Tests` 174 of 176, `WorkerRClone.Tests` 53 of 54 (the opt-in OneDrive check skips),
-  `Tools.Tests` 9 of 9, `WorkerGit.Tests` 28 of 30 (one skips), `Hannibal.IntegrationTests` 244
-  of 244, `BackerAgent.IntegrationTests` 57 of 60, `Backer.E2ETests` 11 of 12. `Hannibal.IntegrationTests`
+  `Tools.Tests` 9 of 9, `WorkerGit.Tests` 28 of 30 (one skips), `Hannibal.IntegrationTests` 257
+  of 257, `BackerAgent.IntegrationTests` 57 of 60, `Backer.E2ETests` 11 of 12. `Hannibal.IntegrationTests`
   and `Backer.E2ETests` skip cleanly with no PostgreSQL — a fully skipped suite also exits 0, so
   confirm they ran before calling integration coverage green.
 - **No CI.** There is no `.github/`, so nothing checks a PR and `NASSAU-PROCESS.md` §9's CI
@@ -209,7 +209,9 @@ dotnet publish YourBacker\YourBacker.csproj  -c Release -r win-x64
   records on `Rule` what that means for others. `SourceChangedAt`: another rule changed the source, so
   this one runs 5 minutes later. `IncompleteSince`: its last job did not finish, so a Sync that reads
   from there is held back without a time limit, because it would delete what is only missing. "Run now"
-  overrides that. Neither applies between rules of the same cycle
+  overrides that. Neither applies between rules of the same cycle. A Sync job that already exists is
+  judged by its own folders when an agent asks for it (`RuleChain.HasUsableSourceAsync`), as people may
+  have changed the rules since
 - **What keeps a job from reading a folder that is being written** is `AcquireNextJobAsync`: agents get
   no job whose endpoints are in use, nor can they return to one after a silence (`ReportJobAsync`).
   Whatever decides on the folders in use or moves them takes `_lockFoldersInUseAsync` first.

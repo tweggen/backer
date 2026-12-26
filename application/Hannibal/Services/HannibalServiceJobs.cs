@@ -62,17 +62,18 @@ public partial class HannibalService
         _logger.LogInformation("Update all jobs operation to {operation} requested.", operation);
         await _obtainUser();
 
-        var jobsToUpdate = await _jobsOf(_currentUser!.Id)
-            .ToListAsync(cancellationToken);
+        /*
+         * Only those that no agent has yet. The others go on with what they were told, and
+         * their end has to be judged by that. The lock, because an agent may be getting one.
+         */
+        await using var transaction = await _context.Database.BeginTransactionAsync(cancellationToken);
+        await _lockFoldersInUseAsync(cancellationToken);
+        var count = await _jobsOf(_currentUser!.Id)
+            .Where(j => j.State == Job.JobState.Preparing || j.State == Job.JobState.Ready)
+            .ExecuteUpdateAsync(s => s.SetProperty(j => j.Operation, operation), cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
 
-        foreach (var job in jobsToUpdate)
-        {
-            job.Operation = operation;
-        }
-
-        await _context.SaveChangesAsync(cancellationToken);
-
-        _logger.LogInformation("Updated {count} jobs to operation {operation}.", jobsToUpdate.Count, operation);
+        _logger.LogInformation("Updated {count} jobs to operation {operation}.", count, operation);
     }
 
     
@@ -201,6 +202,12 @@ public partial class HannibalService
                 continue;
             }
             
+            if (!await RuleChain.HasUsableSourceAsync(_context, candidate, cancellationToken))
+            {
+                _logger.LogInformation("Skipping job {jobId} because its source is incomplete.", candidate.Id);
+                continue;
+            }
+
             // Candidate passed every skip-filter above; try to claim it with a
             // single conditional UPDATE ... WHERE instead of read-then-write, so
             // two concurrent acquires racing the same row cannot both win it -
@@ -407,7 +414,7 @@ public partial class HannibalService
                 cancellationToken);
 
         bool hasLostSource = job is { State: Job.JobState.DoneFailure }
-                             && await RuleChain.HasLostSourceAsync(_context, job, cancellationToken);
+                             && !await RuleChain.HasUsableSourceAsync(_context, job, cancellationToken);
 
         if (job is { State: Job.JobState.DoneFailure } && jobStatus.State == Job.JobState.Executing)
         {

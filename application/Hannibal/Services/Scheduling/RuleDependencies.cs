@@ -11,20 +11,25 @@ internal sealed class RuleDependencies
 
     private readonly Dictionary<int, HashSet<int>> _writers = new();
     private readonly Dictionary<int, HashSet<int>> _readers = new();
+    private readonly HashSet<int> _idle;
 
     /// <param name="rules">With their endpoints.</param>
     /// <param name="job">
-    /// A job that writes to its own destination, although its rule may have got another one since.
+    /// A job that works on its own folders, although its rule may have got others since.
     /// </param>
     public RuleDependencies(IReadOnlyCollection<Rule> rules, Job? job = null)
     {
         var folders = rules
             .Where(r => r.SourceEndpoint != null && r.DestinationEndpoint != null)
             .Select(r => (r.Id,
-                Source: HannibalService.EndpointKey(r.SourceEndpoint),
+                Source: HannibalService.EndpointKey(
+                    r.Id == job?.FromRuleId ? job.SourceEndpoint : r.SourceEndpoint),
                 Destination: HannibalService.EndpointKey(
                     r.Id == job?.FromRuleId ? job.DestinationEndpoint : r.DestinationEndpoint)))
             .ToList();
+        _idle = rules
+            .Where(r => (r.Id == job?.FromRuleId ? job.Operation : r.Operation) == Rule.RuleOperation.Nop)
+            .Select(r => r.Id).ToHashSet();
 
         foreach (var rule in rules)
         {
@@ -58,8 +63,16 @@ internal sealed class RuleDependencies
     /// Is there a way from one rule to the other, along the rules that write to its source?
     /// If a writer depends on its reader, both are part of a cycle.
     /// </summary>
-    public bool DependsOn(int ruleId, int otherId)
+    /// <param name="isWritingOnly">
+    /// Whether a rule that does nothing interrupts the way. No file passes through it.
+    /// </param>
+    public bool DependsOn(int ruleId, int otherId, bool isWritingOnly = false)
     {
+        if (isWritingOnly && (_idle.Contains(ruleId) || _idle.Contains(otherId)))
+        {
+            return false;
+        }
+
         var seen = new HashSet<int>();
         var toVisit = new Stack<int>();
         toVisit.Push(ruleId);
@@ -72,7 +85,7 @@ internal sealed class RuleDependencies
                     return true;
                 }
 
-                if (seen.Add(writer))
+                if (seen.Add(writer) && !(isWritingOnly && _idle.Contains(writer)))
                 {
                     toVisit.Push(writer);
                 }

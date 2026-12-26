@@ -12,7 +12,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Hannibal.Migrations
 {
     [DbContext(typeof(HannibalContext))]
-    [Migration("20261226094336_AddRuleChain")]
+    [Migration("20261226101907_AddRuleChain")]
     partial class AddRuleChain
     {
         /// <inheritdoc />
@@ -78,6 +78,9 @@ namespace Hannibal.Migrations
                         .HasColumnType("integer");
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<bool>("AcceptsIncompleteSource")
+                        .HasColumnType("boolean");
 
                     b.Property<int>("DestinationEndpointId")
                         .HasColumnType("integer");

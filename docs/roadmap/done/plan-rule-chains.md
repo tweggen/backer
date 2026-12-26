@@ -152,8 +152,15 @@ two failed jobs at most are in the list.
   out once it is switched on. One that somebody asks for afterwards stays
   (`A_sync_that_waits_already_is_withdrawn`). The scheduler therefore creates jobs under the lock with
   which jobs end (`No_sync_slips_through_while_the_rule_before_it_fails`).
-- An agent whose Sync was silent cannot go on with it if its source has become incomplete meanwhile.
-- A job without an effect (`Nop`, "Suspend all rules") neither changes nor completes anything.
+- No agent gets a Sync job whose source is incomplete, nor can it return to one after a silence. That is
+  decided by the folders of the job, because its rule, the rule before it or an endpoint may have been
+  changed since (`No_agent_gets_a_sync_with_an_incomplete_source`). It includes a folder to which an
+  interrupted job still has to write, although its rule has another destination by now. The exception is
+  a job that somebody asked for when the source was already incomplete (`Job.AcceptsIncompleteSource`).
+- A job without an effect (`Nop`) neither changes nor completes anything, and a rule without one makes no
+  cycle (`A_rule_that_does_nothing_makes_no_cycle`). "Suspend all rules" only concerns jobs that no agent
+  has yet: the others go on with what they were told.
+- The migration takes over the failures from before it: rules whose last job has failed are incomplete.
 - A reader whose job has not started yet is not marked. That job will see the change.
 - If changes keep coming less than 5 minutes apart, the 5 minutes start again each time. The rule then runs
   when its maximum age has passed, as before.

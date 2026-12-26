@@ -282,7 +282,7 @@ public class RuleScheduler : BackgroundService, ISchedulerEventPublisher
         }
 
         var writingRules = await context.Rules.Where(r => writers.Contains(r.Id)).ToListAsync(cancellationToken);
-        var incomplete = RuleChain.IncompleteWriters(rule, writingRules, dependencies).Select(r => r.Id).ToList();
+        var incomplete = RuleChain.IncompleteWriters(rule.Id, rule.Operation, writingRules, dependencies).Select(r => r.Id).ToList();
         if (incomplete.Count > 0 || now - due.WaitingSince >= MaxPrecedence)
         {
             return incomplete;
@@ -459,7 +459,7 @@ public class RuleScheduler : BackgroundService, ISchedulerEventPublisher
             // Create job if enabled
             if (_enableJobCreation)
             {
-                await CreateJobForRuleAsync(rule, state, context, cancellationToken);
+                await CreateJobForRuleAsync(rule, state, due.Reason, context, cancellationToken);
                 await transaction.CommitAsync(cancellationToken);
 
                 // Notify the owner's agents
@@ -493,6 +493,7 @@ public class RuleScheduler : BackgroundService, ISchedulerEventPublisher
     private async Task CreateJobForRuleAsync(
         Rule rule,
         RuleState? state,
+        ScheduleReason reason,
         HannibalContext context,
         CancellationToken cancellationToken)
     {
@@ -515,6 +516,7 @@ public class RuleScheduler : BackgroundService, ISchedulerEventPublisher
         {
             Tag = $"[Scheduler] {rule.Name}",
             UserId = rule.UserId,
+            FromRuleId = rule.Id,
             FromRule = rule,
             Operation = rule.Operation,
             Owner = "",
@@ -529,6 +531,8 @@ public class RuleScheduler : BackgroundService, ISchedulerEventPublisher
             DestinationEndpoint = rule.DestinationEndpoint,
             Status = 0
         };
+        job.AcceptsIncompleteSource = reason == ScheduleReason.ManualTrigger
+                                      && !await RuleChain.HasUsableSourceAsync(context, job, cancellationToken);
 
         await context.Jobs.AddAsync(job, cancellationToken);
 
@@ -579,36 +583,51 @@ public class RuleScheduler : BackgroundService, ISchedulerEventPublisher
                      .Select(j => new { j.Id, j.UserId })
                      .ToListAsync(cancellationToken))
         {
-            context.ChangeTracker.Clear();
-            await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
-            await RuleChain.LockAsync(context, found.UserId, cancellationToken);
-
-            // Asks again, the agent may have reported in the meantime.
-            var job = await silent.Include(j => j.DestinationEndpoint)
-                .FirstOrDefaultAsync(j => j.Id == found.Id, cancellationToken);
-            if (job == null)
+            try
             {
-                continue;
+                await FailSilentJobAsync(context, silent, found.Id, found.UserId, now, cancellationToken);
             }
-
-            job.State = Job.JobState.DoneFailure;
-            var readers = await RuleChain.RecordEndAsync(
-                context, job, isComplete: false, hasChanged: false, now, cancellationToken);
-            await context.SaveChangesAsync(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
-
-            _logger.LogInformation("Job {JobId} failed, its agent does not report any more", job.Id);
-            await _hannibalHub.NotifyUserAsync(
-                job.UserId, "JobUpdated", job.Id, Job.JobState.DoneFailure.ToString());
-            await _hannibalHub.NotifyUserAsync(job.UserId, "NewJobAvailable");
-            await PublishEventAsync(new JobCompletedEvent
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                JobId = job.Id,
-                RuleId = job.FromRuleId,
-                FinalState = Job.JobState.DoneFailure,
-                ReaderIds = readers
-            });
+                // The next check tries again. The other jobs and all events must not wait for this one.
+                _logger.LogError(ex, "Unable to fail the silent job {JobId}", found.Id);
+            }
         }
+    }
+
+    private async Task FailSilentJobAsync(
+        HannibalContext context, IQueryable<Job> silent, int jobId, string userId, DateTime now,
+        CancellationToken cancellationToken)
+    {
+        context.ChangeTracker.Clear();
+        await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
+        await RuleChain.LockAsync(context, userId, cancellationToken);
+
+        // Asks again, the agent may have reported in the meantime.
+        var job = await silent.Include(j => j.SourceEndpoint).Include(j => j.DestinationEndpoint)
+            .FirstOrDefaultAsync(j => j.Id == jobId, cancellationToken);
+        if (job == null)
+        {
+            return;
+        }
+
+        job.State = Job.JobState.DoneFailure;
+        var readers = await RuleChain.RecordEndAsync(
+            context, job, isComplete: false, hasChanged: false, now, cancellationToken);
+        await context.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+
+        _logger.LogInformation("Job {JobId} failed, its agent does not report any more", job.Id);
+        await PublishEventAsync(new JobCompletedEvent
+        {
+            JobId = job.Id,
+            RuleId = job.FromRuleId,
+            FinalState = Job.JobState.DoneFailure,
+            ReaderIds = readers
+        });
+        await _hannibalHub.NotifyUserAsync(
+            job.UserId, "JobUpdated", job.Id, Job.JobState.DoneFailure.ToString());
+        await _hannibalHub.NotifyUserAsync(job.UserId, "NewJobAvailable");
     }
 
     /// <summary>
@@ -666,6 +685,9 @@ public class RuleScheduler : BackgroundService, ISchedulerEventPublisher
             "Job {JobId} completed with state {State} for rule {RuleId}",
             evt.JobId, evt.FinalState, evt.RuleId);
 
+        // Also if the rule has been deleted since.
+        RescheduleDependentRules(evt);
+
         using var scope = _serviceScopeFactory.CreateScope();
         var context = scope.ServiceProvider.GetRequiredService<HannibalContext>();
 
@@ -686,8 +708,6 @@ public class RuleScheduler : BackgroundService, ISchedulerEventPublisher
         var reason = _calculator.GetScheduleReason(rule, state);
 
         ScheduleRule(evt.RuleId, nextTime, reason);
-
-        RescheduleDependentRules(evt);
 
         // Wake up if the rule is ready now
         try { _wakeupSignal.Release(); }

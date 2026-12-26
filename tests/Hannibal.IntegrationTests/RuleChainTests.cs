@@ -283,16 +283,18 @@ public class RuleChainTests : RuleTestBase
         await _waitForJobsAsync(copy, Done, Ready);
         await _jobsStayAsync(sync, Done);
 
-        // The writer is tried again and fails once more.
+        // To start the writer by hand does not free the Sync, and neither does its next failure.
+        if (terminal)
+        {
+            (await _runAsync(world.Client, writer)).StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+
         await _finishJobAsync(world.Client, writer, Failed);
         await _letTimePassAsync(world, TimeSpan.FromDays(3));
         await _jobsStayAsync(sync, Done);
 
-        // To start the writer by hand does not free the Sync, its success does.
-        await _finishJobAsync(world.Client, writer, Failed);
-        await _runAsync(world.Client, writer);
-        await _jobsStayAsync(sync, Done);
-        await _finishJobAsync(world.Client, writer, Done);
+        // Its success does.
+        await _runAndFinishAsync(world, writer);
         await _waitForJobsAsync(sync, Done, Ready);
     });
 
@@ -313,7 +315,7 @@ public class RuleChainTests : RuleTestBase
         switch (by)
         {
             case "errors":
-                await _finishJobAsync(world.Client, writer, Job.JobState.DoneWithErrors);
+                await _runAndFinishAsync(world, writer, Job.JobState.DoneWithErrors);
                 break;
             case "delete":
                 (await world.Client.DeleteAsync($"{V1}/rules/{writer}")).EnsureSuccessStatusCode();
@@ -338,6 +340,34 @@ public class RuleChainTests : RuleTestBase
 
         await _letTimePassAsync(world, TimeSpan.Zero);
         await _waitForJobsAsync(sync, Done, Ready);
+    });
+
+
+    /// <summary>
+    /// The writer gets another destination while its job is running. Nobody but this job knows
+    /// that the rules at the old one have to be looked at again when it ends.
+    /// </summary>
+    [SkippableFact]
+    public Task A_writer_that_has_moved_frees_the_rules_at_its_old_destination() => _runTestAsync(async world =>
+    {
+        var (writer, _, copy) = await _failWriterAsync(world);
+        await _jobsStayAsync(copy, Done);
+        await _shiftTimeAsync(TimeSpan.FromDays(1.1));
+        await _runAsync(world.Client, writer);
+        await _waitForJobsAsync(writer, Done, Failed, Ready);
+        await _letTimePassAsync(world, TimeSpan.Zero, copy);
+        await _jobsStayAsync(copy, Done);
+        await using (var context = Fixture.CreateContext())
+        {
+            var elsewhere = await context.Rules.Where(r => r.Id == copy).Select(r => r.DestinationEndpointId).SingleAsync();
+            await context.Rules.Where(r => r.Id == writer).ExecuteUpdateAsync(
+                set => set.SetProperty(r => r.DestinationEndpointId, elsewhere));
+        }
+
+        await world.Scheduler.PublishEventAsync(
+            new RuleChangedEvent { RuleId = writer, ChangeType = RuleChangeType.Updated });
+        await _finishJobAsync(world.Client, writer, Done);
+        await _waitForJobsAsync(copy, Done, Ready);
     });
 
 
@@ -417,8 +447,10 @@ public class RuleChainTests : RuleTestBase
         (await world.Client.PutAsync($"{V1}/jobs/operation?operation=Nop", null)).EnsureSuccessStatusCode();
 
         await _finishJobAsync(world.Client, writer, Done);
-        await _letTimePassAsync(world, TimeSpan.FromDays(3));
+        // Enough for a change of the source, and not so long that the writer is due again.
+        await _letTimePassAsync(world, TimeSpan.FromMinutes(6));
         await _jobsStayAsync(sync, Done);
+        (await _ruleAsync(writer)).IncompleteSince.Should().NotBeNull();
     });
 
 
@@ -453,6 +485,130 @@ public class RuleChainTests : RuleTestBase
             await _waitUntilAsync(async () => (await _ruleAsync(writer)).IncompleteSince != null, writer);
             (await _statesAsync(sync)).Should().BeEmpty($"this is round {round}");
         }
+    });
+
+
+    // ------------------------------------------------------------------
+    // Rules and endpoints that people change in between
+    // ------------------------------------------------------------------
+
+    /// <summary>The agent was told to copy, whatever "Suspend all rules" makes of the jobs that wait.</summary>
+    [SkippableTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task Suspending_all_rules_does_not_change_what_a_running_job_does(bool fails) => _runTestAsync(async world =>
+    {
+        var writer = await _addDoneRuleAsync(world, "/a", "/b");
+        var sync = await _addDoneRuleAsync(world, "/b", "/c", Rule.RuleOperation.Sync);
+        await _readyJobAsync(world, writer);
+        var jobId = await _setStateAsync(writer, Job.JobState.Executing);
+        (await world.Client.PutAsync($"{V1}/jobs/operation?operation=Nop", null)).EnsureSuccessStatusCode();
+
+        await _reportAsync(world.Client, jobId, fails ? Failed : Done, terminal: false, changed: true);
+
+        (await _ruleAsync(writer)).IncompleteSince.HasValue.Should().Be(fails);
+        (await _ruleAsync(sync)).SourceChangedAt.HasValue.Should().Be(!fails);
+    });
+
+
+    [SkippableFact]
+    public Task A_change_counts_although_a_suspended_job_waits() => _runTestAsync(async world =>
+    {
+        var writer = await _addDoneRuleAsync(world, "/a", "/b");
+        var reader = await _addDoneRuleAsync(world, "/b", "/c");
+        await _readyJobAsync(world, reader);
+        (await world.Client.PutAsync($"{V1}/jobs/operation?operation=Nop", null)).EnsureSuccessStatusCode();
+
+        await _runAndFinishAsync(world, writer, changed: true);
+
+        (await _ruleAsync(reader)).SourceChangedAt.Should().NotBeNull();
+    });
+
+
+    /// <summary>A Sync that waits for its computer, or whose computer was silent, reads what its job says.</summary>
+    [SkippableTheory]
+    [InlineData("reader", false)]
+    [InlineData("reader", true)]
+    [InlineData("writer", false)]
+    [InlineData("writer", true)]
+    [InlineData("endpoint", false)]
+    [InlineData("endpoint", true)]
+    [InlineData("interrupted writer", false)]
+    [InlineData("interrupted writer", true)]
+    public Task No_agent_gets_a_sync_with_an_incomplete_source(string changed, bool wasSilent) => _runTestAsync(async world =>
+    {
+        var writer = await _addDoneRuleAsync(world, "/a", changed == "writer" ? "/wrong" : "/b");
+        var sync = await _addDoneRuleAsync(world, changed == "endpoint" ? "/z" : "/b", "/c", Rule.RuleOperation.Sync);
+        await _addDoneRuleAsync(world, "/x", changed == "writer" ? "/b" : "/y");
+        if (changed is "writer" or "endpoint")
+        {
+            // Incomplete already, but not what the Sync reads.
+            await _runAndFinishAsync(world, writer, Failed);
+        }
+
+        var writingJobId = 0;
+        if (changed == "interrupted writer")
+        {
+            await _readyJobAsync(world, writer);
+            writingJobId = await _setStateAsync(writer, Job.JobState.Executing);
+        }
+
+        var jobId = await _readyJobAsync(world, sync);
+        if (wasSilent)
+        {
+            await _setStateAsync(sync, Job.JobState.Executing);
+            await using var context = Fixture.CreateContext();
+            await context.Jobs.Where(j => j.Id == jobId)
+                .ExecuteUpdateAsync(s => s.SetProperty(j => j.State, Failed));
+        }
+
+        switch (changed)
+        {
+            case "reader":
+                await _changeRuleAsync(sync, "from /x");
+                await _runAndFinishAsync(world, writer, Failed);
+                break;
+            case "writer":
+                await _changeRuleAsync(writer, "to /b");
+                await _runAndFinishAsync(world, writer, Failed);
+                break;
+            case "endpoint":
+                await _moveEndpointsAsync("from /z", "/b");
+                break;
+            case "interrupted writer":
+                // It waits for its repetition, which still writes to /b.
+                await _changeRuleAsync(writer, "to /y");
+                await _reportAsync(world.Client, writingJobId, Failed, terminal: false);
+                break;
+        }
+
+        if (wasSilent)
+        {
+            (await _reportAsync(world.Client, jobId, Job.JobState.Executing)).Should().Be(-1);
+        }
+
+        for (var response = await _acquireAsync(world.Client);
+             response.IsSuccessStatusCode;
+             response = await _acquireAsync(world.Client))
+        {
+            (await response.Content.ReadFromJsonAsync<Job>())!.FromRuleId.Should().NotBe(sync);
+        }
+    });
+
+
+    /// <summary>A way back that is switched off, for example. No file goes round in circles there.</summary>
+    [SkippableFact]
+    public Task A_rule_that_does_nothing_makes_no_cycle() => _runTestAsync(async world =>
+    {
+        var (writer, sync, _) = await _failWriterAsync(world);
+        await _addRuleAsync(world.Client, world.UserId, "/c", "/a", Rule.RuleOperation.Nop);
+
+        await _letTimePassAsync(world, TimeSpan.FromDays(3));
+        await _jobsStayAsync(sync, Done);
+        (await _stateAsync(world, sync)).IsHeldBack.Should().BeTrue();
+
+        await _runAndFinishAsync(world, writer, changed: true);
+        (await _ruleAsync(sync)).SourceChangedAt.Should().NotBeNull();
     });
 
 
@@ -539,12 +695,21 @@ public class RuleChainTests : RuleTestBase
     }
 
 
-    /// <summary>A rule whose last job has failed, with a Sync and a Copy that read its destination.</summary>
+    /// <summary>
+    /// A rule whose last job has failed, with a Sync and a Copy that read its destination. It is not tried
+    /// again by itself, because the Sync would wait for its next job in any case.
+    /// </summary>
     private async Task<(int Writer, int Sync, int Copy)> _failWriterAsync(World world, bool terminal = true)
     {
         var writer = await _addDoneRuleAsync(world, "/a", "/b");
         var sync = await _addDoneRuleAsync(world, "/b", "/c", Rule.RuleOperation.Sync);
         var copy = await _addDoneRuleAsync(world, "/b", "/d");
+        await using (var context = Fixture.CreateContext())
+        {
+            await context.Rules.Where(r => r.Id == writer).ExecuteUpdateAsync(
+                set => set.SetProperty(r => r.MinRetryTime, TimeSpan.FromDays(100)));
+        }
+
         await _runAndFinishAsync(world, writer, Failed, terminal: terminal);
         return (writer, sync, copy);
     }
@@ -587,11 +752,31 @@ public class RuleChainTests : RuleTestBase
     }
 
 
-    private async Task _moveEndpointsAsync(string name)
+    private async Task<int> _readyJobAsync(World world, int ruleId)
+    {
+        (await _runAsync(world.Client, ruleId)).StatusCode.Should().Be(HttpStatusCode.OK);
+        await _waitUntilAsync(async () => (await _statesAsync(ruleId)).Contains(Ready), ruleId);
+        return (await _jobIdsAsync(ruleId)).Max();
+    }
+
+
+    /// <summary>Gives a rule another source ("from ...") or destination ("to ..."), one of another rule.</summary>
+    private async Task _changeRuleAsync(int ruleId, string endpoint)
+    {
+        await using var context = Fixture.CreateContext();
+        var id = await context.Endpoints.Where(e => e.Name == endpoint).Select(e => e.Id).FirstAsync();
+        var rule = context.Rules.Where(r => r.Id == ruleId);
+        await (endpoint.StartsWith("from")
+            ? rule.ExecuteUpdateAsync(s => s.SetProperty(r => r.SourceEndpointId, id))
+            : rule.ExecuteUpdateAsync(s => s.SetProperty(r => r.DestinationEndpointId, id)));
+    }
+
+
+    private async Task _moveEndpointsAsync(string name, string path = "/elsewhere")
     {
         await using var context = Fixture.CreateContext();
         await context.Endpoints.Where(e => e.Name == name)
-            .ExecuteUpdateAsync(s => s.SetProperty(e => e.Path, "/elsewhere"));
+            .ExecuteUpdateAsync(s => s.SetProperty(e => e.Path, path));
     }
 
 

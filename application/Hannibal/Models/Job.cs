@@ -22,6 +22,7 @@ public class Job
         SourceEndpointId = o.SourceEndpointId;
         DestinationEndpointId = o.DestinationEndpointId;
         Status = o.Status;
+        AcceptsIncompleteSource = o.AcceptsIncompleteSource;
     }
 
     /**
@@ -111,4 +112,10 @@ public class Job
      * The most recent status of the job.
      */
     public int Status { get; set; }
+
+    /**
+     * Somebody asked for this job when its source was already incomplete. Without that,
+     * no agent gets a Sync as long as its source is (RuleChain).
+     */
+    public bool AcceptsIncompleteSource { get; set; }
 }
