@@ -15,6 +15,9 @@ public class JobStatsResult
     [JsonPropertyName("deletes")]
     public int deletes { get; set; }
 
+    [JsonPropertyName("deletedDirs")]
+    public int deletedDirs { get; set; }
+
     [JsonPropertyName("elapsedTime")]
     public double elapsedTime { get; set; }
 
@@ -63,6 +66,13 @@ public class JobStatsResult
     [JsonPropertyName("transferring")] public List<TransferringItem>? transferring { get; set; }
 
     [JsonPropertyName("checking")] public List<string>? checking { get; set; }
+
+    /// <summary>
+    /// Whether the job wrote or deleted anything. rclone does not count new empty
+    /// folders and changed file times. Server side copies are transfers, too.
+    /// </summary>
+    [JsonIgnore]
+    public bool HasChanges => transfers > 0 || deletes > 0 || deletedDirs > 0 || renames > 0;
 }
 
 public class TransferringItem

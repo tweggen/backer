@@ -358,6 +358,10 @@ public class RCloneService : BackgroundService
                 var jobStatus = await rcloneClient.GetJobStatusAsync(rcloneJobId, cancellationToken);
                 if (jobStatus.finished)
                 {
+                    var stats = await _tryGetStatsOfJobAsync(rcloneClient, rcloneJobId, cancellationToken);
+                    // Better one run too many of the rules that build on this one than one too few.
+                    bool hasChanges = stats?.HasChanges ?? true;
+
                     if (jobStatus.success)
                     {
                         _logger.LogInformation(
@@ -370,7 +374,10 @@ public class RCloneService : BackgroundService
                         using var scope = _serviceScopeFactory.CreateScope();
                         var hannibalService = scope.ServiceProvider.GetRequiredService<IHannibalServiceClient>();
                         var reportRes = await hannibalService.ReportJobAsync(new()
-                                { JobId = jobId, State = Job.JobState.DoneSuccess, Owner = _ownerId },
+                            {
+                                JobId = jobId, State = Job.JobState.DoneSuccess, Owner = _ownerId,
+                                Changed = hasChanges
+                            },
                             cancellationToken);
                         listDoneJobs.Add(rcloneJobId);
 
@@ -385,17 +392,23 @@ public class RCloneService : BackgroundService
 
                         /*
                          * Report back the error.
-                         * If some transfers completed successfully, report DoneWithErrors
-                         * instead of DoneFailure to avoid immediate retry loops.
+                         * A job that got as far as comparing files is done, with errors.
+                         * Otherwise a single file that cannot be read would keep the rule
+                         * failing. The others failed as a whole, for example because the
+                         * source does not exist. Terminal, because an immediate repetition
+                         * would fail again: the rule waits for its MinRetryTime.
                          */
-                        var reportState = currentStats is { transfers: > 0 }
-                            ? Job.JobState.DoneWithErrors
-                            : Job.JobState.DoneFailure;
+                        bool hasFailed = stats is not { HasChanges: true } and not { checks: > 0 };
 
                         using var scope = _serviceScopeFactory.CreateScope();
                         var hannibalService = scope.ServiceProvider.GetRequiredService<IHannibalServiceClient>();
                         var reportRes = await hannibalService.ReportJobAsync(new()
-                                { JobId = jobId, State = reportState, Owner = _ownerId },
+                            {
+                                JobId = jobId, Owner = _ownerId,
+                                State = hasFailed ? Job.JobState.DoneFailure : Job.JobState.DoneWithErrors,
+                                Terminal = hasFailed,
+                                Changed = hasChanges
+                            },
                             cancellationToken);
                         listDoneJobs.Add(rcloneJobId);
                     }
@@ -485,6 +498,25 @@ public class RCloneService : BackgroundService
             {
                 _runningJobs.Remove(deadRcloneJobId);
             }
+        }
+    }
+
+    /// <summary>
+    /// What this one job did. The statistics without a group add up all jobs since
+    /// rclone was started. Null if rclone does not answer with any.
+    /// </summary>
+    private async Task<JobStatsResult?> _tryGetStatsOfJobAsync(
+        RCloneClient rcloneClient, int rcloneJobId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await rcloneClient.GetJobStatsAsync($"job/{rcloneJobId}", cancellationToken);
+        }
+        catch (Exception e) when (e is not HttpRequestException and not OperationCanceledException)
+        {
+            _logger.LogWarning("Unable to read the statistics of rclone job {rcloneJobId}: {message}",
+                rcloneJobId, e.Message);
+            return null;
         }
     }
 
@@ -852,7 +884,7 @@ public class RCloneService : BackgroundService
     }
     
 
-    private async Task _triggerFetchJobAsync(CancellationToken cancellationToken)
+    internal async Task _triggerFetchJobAsync(CancellationToken cancellationToken)
     {
         _logger.LogDebug("RCloneService: _triggerFetchJob called.");
         if (_state.State != RCloneServiceState.ServiceState.Running)

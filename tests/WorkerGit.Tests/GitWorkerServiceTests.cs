@@ -173,6 +173,7 @@ public sealed class GitWorkerServiceTests : IDisposable
             var reports = _reportedStatuses(hannibal, 7);
             reports.Should().ContainSingle().Which.State.Should().Be(Job.JobState.DoneSuccess);
             reports.Single().Terminal.Should().BeFalse();
+            reports.Single().Changed.Should().BeTrue();
 
             engineTrace.Records.Should().Contain(r => r.Arguments.Count > 0 && r.Arguments[0] == "push",
                 "Sync must reach the engine now that Gate E's guards are wired in");

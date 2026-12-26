@@ -99,6 +99,9 @@ public sealed class GitMirrorResult
     /** False for Nop and for the already-in-sync fast path - lets tests assert "no transfer happened" without parsing the message. */
     public bool TransferPerformed { get; init; }
 
+    /** Whether the refs on the destination differ from before. A transfer can also change nothing, for example when the destination refuses it. */
+    public bool Changed { get; init; }
+
     /** <see cref="GitMirrorGuard.None"/> unless this is a guard-tripped <see cref="GitMirrorOutcome.Failure"/> (plan Gate E AC9). */
     public GitMirrorGuard TrippedGuard { get; init; } = GitMirrorGuard.None;
 }
@@ -441,11 +444,15 @@ public sealed class GitMirrorEngine
                 .Select(refName => new GitRefError(refName, "could not re-probe the destination after the push"))
                 .ToArray();
 
-        return _buildResult(refErrors, lfsBranches, srcProbe.Refs.Count);
+        // Unknown counts as changed: better one run too many of the rules that build on this one.
+        var hasChanges = !postPushProbe.Success || !_refsEqual(dstProbe.Refs, postPushProbe.Refs);
+
+        return _buildResult(refErrors, lfsBranches, srcProbe.Refs.Count, hasChanges);
     }
 
     private static GitMirrorResult _buildResult(
-        IReadOnlyList<GitRefError> refErrors, IReadOnlyList<string> lfsBranches, int mirroredRefCount)
+        IReadOnlyList<GitRefError> refErrors, IReadOnlyList<string> lfsBranches, int mirroredRefCount,
+        bool hasChanges)
     {
         if (refErrors.Count > 0)
         {
@@ -460,7 +467,8 @@ public sealed class GitMirrorEngine
                 Outcome = GitMirrorOutcome.DoneWithErrors,
                 Message = message,
                 RefErrors = refErrors,
-                TransferPerformed = true
+                TransferPerformed = true,
+                Changed = hasChanges
             };
         }
 
@@ -471,7 +479,8 @@ public sealed class GitMirrorEngine
                 Outcome = GitMirrorOutcome.DoneWithErrors,
                 Message = "mirrored successfully, but git-LFS objects are not transferred by this engine; "
                     + $"filter=lfs was found in .gitattributes on: {string.Join(", ", lfsBranches)}.",
-                TransferPerformed = true
+                TransferPerformed = true,
+                Changed = hasChanges
             };
         }
 
@@ -479,7 +488,8 @@ public sealed class GitMirrorEngine
         {
             Outcome = GitMirrorOutcome.Success,
             Message = $"mirrored {mirroredRefCount} ref(s).",
-            TransferPerformed = true
+            TransferPerformed = true,
+            Changed = hasChanges
         };
     }
 

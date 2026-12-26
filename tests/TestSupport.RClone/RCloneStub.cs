@@ -339,7 +339,20 @@ public sealed class RCloneStub : IAsyncDisposable
             }
         });
 
-        Map(app, "/core/stats", _ => Stats.ToJson());
+        Map(app, "/core/stats", request =>
+        {
+            var group = request.GetString("group");
+            lock (_lock)
+            {
+                var job = _jobs.Values.FirstOrDefault(j => group == $"job/{j.Id}");
+                if (job is { StatsFail: true })
+                {
+                    throw new StubRequestException($"no statistics for {group}");
+                }
+
+                return (job?.Stats ?? Stats).ToJson();
+            }
+        });
 
         Map(app, "/core/quit", _ =>
         {
@@ -492,6 +505,10 @@ public sealed class RCloneStub : IAsyncDisposable
         public int Id { get; }
 
         public bool Finished { get; private set; }
+
+        public StubStats? Stats => _behaviour.Stats;
+
+        public bool StatsFail => _behaviour.StatsFail;
 
         public void Poll()
         {

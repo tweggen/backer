@@ -48,12 +48,14 @@ public sealed class GitMirrorEngineGuardTests : IDisposable
         var syncResult = await syncEngine.ExecuteAsync(
             _request(sourceBare, destinationBareSync, GitMirrorOperation.Sync), CancellationToken.None);
         syncResult.Outcome.Should().Be(GitMirrorOutcome.Success, syncResult.Message);
+        syncResult.Changed.Should().BeTrue();
         GitTestRepo.ForEachRef(destinationBareSync, "refs/heads/*").Should().NotContainKey("refs/heads/b2");
 
         var (copyEngine, _, _) = _buildGuardedEngine();
         var copyResult = await copyEngine.ExecuteAsync(
             _request(sourceBare, destinationBareCopy, GitMirrorOperation.Copy), CancellationToken.None);
         copyResult.Outcome.Should().Be(GitMirrorOutcome.Success, copyResult.Message);
+        copyResult.Changed.Should().BeFalse("it pushed, but the destination had everything already");
         GitTestRepo.ForEachRef(destinationBareCopy, "refs/heads/*").Should().ContainKey("refs/heads/b2");
     }
 
@@ -208,6 +210,7 @@ public sealed class GitMirrorEngineGuardTests : IDisposable
             CancellationToken.None);
 
         overrideResult.Outcome.Should().Be(GitMirrorOutcome.Success, overrideResult.Message);
+        overrideResult.Changed.Should().BeTrue();
         GitTestRepo.ForEachRef(destinationBare, "refs/heads/*")
             .Should().BeEquivalentTo(GitTestRepo.ForEachRef(sourceBare, "refs/heads/*"));
     }
@@ -237,6 +240,7 @@ public sealed class GitMirrorEngineGuardTests : IDisposable
         result.TrippedGuard.Should().Be(GitMirrorGuard.None); // Copy never evaluates the force-push guard - this is the ordinary push-rejection path
         result.Message.Should().Contain("refs/heads/b0");
         result.RefErrors.Should().Contain(e => e.RefName == "refs/heads/b0");
+        result.Changed.Should().BeFalse();
 
         GitTestRepo.ForEachRef(destinationBare, "refs/heads/b0")["refs/heads/b0"].Should().Be(beforeB0Sha);
     }
