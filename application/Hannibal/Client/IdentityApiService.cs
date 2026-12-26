@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authentication.BearerToken;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Identity.Data;
 using System;
+using System.Net;
 using System.Net.Http;
 using System.Net.Http.Json;
 using System.Text;
@@ -60,12 +61,27 @@ public class IdentityApiService : IIdentityApiService
 
 
     public async Task<Results<Ok, ValidationProblem>> RegisterUserAsync(RegisterRequest registerRequest,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken) =>
+        await _postValidatedAsync($"{ApiPrefix}register", registerRequest, "Registration failed", cancellationToken);
+
+
+    /// <summary>
+    /// Ends all logins of the account, also the one this call is made with.
+    /// </summary>
+    public async Task<Results<Ok, ValidationProblem>> ChangePasswordAsync(string oldPassword, string newPassword,
+        CancellationToken cancellationToken) =>
+        await _postValidatedAsync(
+            $"{ApiPrefix}manage/info", new InfoRequest { OldPassword = oldPassword, NewPassword = newPassword },
+            "The password could not be changed", cancellationToken);
+
+
+    private async Task<Results<Ok, ValidationProblem>> _postValidatedAsync(string endpoint, object data,
+        string failure, CancellationToken cancellationToken)
     {
-        var request = new HttpRequestMessage(HttpMethod.Post, $"{ApiPrefix}register");
+        var request = new HttpRequestMessage(HttpMethod.Post, endpoint);
 
 
-        var jsonData = JsonSerializer.Serialize(registerRequest);
+        var jsonData = JsonSerializer.Serialize(data);
         request.Content = new StringContent(jsonData, Encoding.UTF8, "application/json");
 
         var response = await _httpClient.SendAsync(request, cancellationToken);
@@ -76,6 +92,12 @@ public class IdentityApiService : IIdentityApiService
         }
         else
         {
+            if (response.StatusCode != HttpStatusCode.BadRequest)
+            {
+                // Not an answer about the input, for example from a proxy while the Api restarts.
+                response.EnsureSuccessStatusCode();
+            }
+
             string? jsonResponse = await response.Content.ReadAsStringAsync();
             var problem = JsonSerializer.Deserialize<RegisterErrorResult>(jsonResponse,
                 new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
@@ -83,7 +105,7 @@ public class IdentityApiService : IIdentityApiService
                 problem.Errors != null ? problem.Errors.ToList() : new List<KeyValuePair<string, string[]>>();
             return TypedResults.ValidationProblem(
                 errors,
-                title: problem.Title ?? "Registration failed",
+                title: problem.Title ?? failure,
                 detail: string.Join(", ",
                     errors.Select(kvp => $"{kvp.Key}: [{string.Join("; ", kvp.Value)}]"))
             );
@@ -150,9 +172,13 @@ public class IdentityApiService : IIdentityApiService
     }
 
     public async Task<Results<Ok<AccessTokenResponse>, EmptyHttpResult, ProblemHttpResult>>
-        TokenAsync(LoginRequest loginRequest, CancellationToken cancellationToken)
+        TokenAsync(LoginRequest loginRequest, CancellationToken cancellationToken, TimeSpan? lifetime = null)
     {
         string endpoint = $"{ApiBPrefix}token";
+        if (lifetime is { } wanted)
+        {
+            endpoint += $"?lifetimeSeconds={(long)wanted.TotalSeconds}";
+        }
 
         var request = new HttpRequestMessage(HttpMethod.Post, endpoint);
 
@@ -176,9 +202,7 @@ public class IdentityApiService : IIdentityApiService
 
                 if (!String.IsNullOrWhiteSpace(tokenResponse?.AccessToken))
                 {
-                    var tokenString = tokenResponse.AccessToken;
-                    return TypedResults.Ok(new AccessTokenResponse()
-                        { AccessToken = tokenString, ExpiresIn = 3600, RefreshToken = "" });
+                    return TypedResults.Ok(tokenResponse);
                 }
             }
             catch (Exception e)
@@ -247,11 +271,6 @@ public class IdentityApiService : IIdentityApiService
         CancellationToken cancellationToken) =>
         SendRequestAsync<Results<Ok<InfoResponse>, ValidationProblem, NotFound>>(HttpMethod.Get, $"{ApiPrefix}info",
             null, cancellationToken);
-
-    public Task<Results<Ok<InfoResponse>, ValidationProblem, NotFound>> SetInfo(ClaimsPrincipal claimsPrincipal,
-        InfoRequest request, CancellationToken cancellationToken) =>
-        SendRequestAsync<Results<Ok<InfoResponse>, ValidationProblem, NotFound>>(HttpMethod.Post,
-            $"{ApiPrefix}set-info", request, cancellationToken);
 
     public async Task<bool> IsRegistrationEnabledAsync(CancellationToken cancellationToken)
     {

@@ -1,13 +1,12 @@
 @page "/backer/endpoints"
 @using Hannibal.Client
 @using Microsoft.AspNetCore.Identity
-@using Poe.Services
 @inject IHannibalServiceClient HigginsServiceClient
 @inject NavigationManager Navigation
 @inject Tools.AppBasePath BasePath
-@inject AuthState AuthState
 @implements IDisposable
 @rendermode InteractiveServer
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
 
 
 <h3>Endpoints</h3>
@@ -432,19 +431,6 @@ else
         }
     }
     
-    protected override async Task OnAfterRenderAsync(bool firstRender)
-    {
-        if (AuthState.ReadResetRedirectToLogin())
-        {
-            await InvokeAsync(() =>
-            {
-                Task.Delay(200);
-                Navigation.NavigateTo("/login");
-            });
-        }
-    }
-    
-    
     protected override async Task OnInitializedAsync()
     {
         try
@@ -452,7 +438,6 @@ else
             _user = await HigginsServiceClient.GetUserAsync(-1, CancellationToken.None);
             if (null == _user)
             {
-                AuthState.TriggerRedirectToLogin();
                 return;
             }
 

@@ -1,17 +1,16 @@
 @page "/backer/account"
 @using Hannibal.Client
 @using Hannibal.Services
+@using Microsoft.AspNetCore.Http.HttpResults
 @using Microsoft.AspNetCore.Identity
 @using Microsoft.AspNetCore.Authorization
 @using Microsoft.EntityFrameworkCore.Metadata.Internal
-@using Poe.Services
 @using System.Text.Json
 @inject IJSRuntime JsRuntime
 @inject IIdentityApiService IdentityApiService
 @inject NavigationManager Navigation
 @inject IHannibalServiceClient HannibalServiceClient
 @inject Tools.AppBasePath BasePath
-@inject AuthState AuthState
 
 @rendermode InteractiveServer
 @attribute [Authorize]
@@ -28,6 +27,7 @@
         <p class="mb-0"><strong>Important:</strong></p>
         <ul class="mb-0 mt-2">
             <li><strong>Logout</strong> — End your current session. You can log back in anytime.</li>
+            <li><strong>Change Password</strong> — Ends every login of this account, on all browsers and computers.</li>
             <li><strong>Export/Import</strong> — Backup your configuration or restore from a previous backup.</li>
             <li><strong>Delete Account</strong> — Permanently removes your account and all associated data (storages, endpoints, rules, job history). This action cannot be undone!</li>
         </ul>
@@ -48,6 +48,34 @@
                 </tr>
             </tbody>
         </table>
+    </div>
+</div>
+
+<div class="card mb-4">
+    <div class="card-header">
+        <h5 class="mb-0">Change Password</h5>
+    </div>
+    <div class="card-body">
+        <p class="text-muted mb-3">This ends every login of this account. Your computers stop their backups until you enter the new password in YourBacker. A transfer that is running may go on, but counts as failed unless you enter it within two minutes.</p>
+        <form @onsubmit="_onChangePassword">
+            <div class="mb-3">
+                <label for="oldPassword" class="form-label">Current password</label>
+                <input id="oldPassword" type="password" class="form-control" autocomplete="current-password" required @bind="_oldPassword" />
+            </div>
+            <div class="mb-3">
+                <label for="newPassword" class="form-label">New password</label>
+                <input id="newPassword" type="password" class="form-control" autocomplete="new-password" required @bind="_newPassword" />
+            </div>
+            <div class="mb-3">
+                <label for="repeatedPassword" class="form-label">Repeat the new password</label>
+                <input id="repeatedPassword" type="password" class="form-control" autocomplete="new-password" required @bind="_repeatedPassword" />
+            </div>
+            @if (_passwordError != null)
+            {
+                <div class="alert alert-danger">@_passwordError</div>
+            }
+            <button type="submit" class="btn btn-primary" disabled="@_isChangingPassword">Change Password</button>
+        </form>
     </div>
 </div>
 
@@ -198,6 +226,13 @@
     private IdentityUser? _user = null;
     private bool _showAccountDetails = false;
     
+    // Password state
+    private string _oldPassword = "";
+    private string _newPassword = "";
+    private string _repeatedPassword = "";
+    private string? _passwordError = null;
+    private bool _isChangingPassword = false;
+
     // Export state
     private bool _exportIncludePasswords = false;
     private bool _exportIncludeInactive = false;
@@ -209,6 +244,38 @@
     private MergeStrategy _importStrategy = MergeStrategy.SkipExisting;
     private bool _isImporting = false;
     private ImportResult? _importResult = null;
+
+    private async Task _onChangePassword()
+    {
+        if (_newPassword != _repeatedPassword)
+        {
+            _passwordError = "The two new passwords are not the same.";
+            return;
+        }
+
+        _passwordError = null;
+        _isChangingPassword = true;
+        try
+        {
+            var result = await IdentityApiService.ChangePasswordAsync(_oldPassword, _newPassword, CancellationToken.None);
+            if (result.Result is ValidationProblem problem)
+            {
+                _passwordError = string.Join(" ", problem.ProblemDetails.Errors.SelectMany(e => e.Value));
+                return;
+            }
+
+            // This login has ended as well. The logout page clears the cookies.
+            Navigation.NavigateTo($"{BasePath.Value}/logout?passwordChanged=true", forceLoad: true);
+        }
+        catch (HttpRequestException ex)
+        {
+            _passwordError = $"The password could not be changed: {ex.Message}";
+        }
+        finally
+        {
+            _isChangingPassword = false;
+        }
+    }
 
     private async Task _onExportConfig()
     {
@@ -327,28 +394,11 @@
     }
     
     
-    protected override async Task OnAfterRenderAsync(bool firstRender)
-    {
-        if (AuthState.ReadResetRedirectToLogin())
-        {
-            await InvokeAsync(() =>
-            {
-                Task.Delay(200);
-                Navigation.NavigateTo("/login");
-            });
-        }
-    }
-
-
     protected override async Task OnInitializedAsync()
     {
         try
         {
             _user = await HannibalServiceClient.GetUserAsync(-1, CancellationToken.None);
-            if (null == _user)
-            {
-                AuthState.TriggerRedirectToLogin();
-            }
         }
         catch (Exception e)
         {

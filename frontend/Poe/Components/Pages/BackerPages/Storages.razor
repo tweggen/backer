@@ -3,13 +3,12 @@
 @using Hannibal.Models
 @using Microsoft.AspNetCore.Identity
 @using Microsoft.AspNetCore.WebUtilities
-@using Poe.Services
 @inject IHannibalServiceClient HigginsServiceClient
 @inject NavigationManager Navigation
 @inject Tools.AppBasePath BasePath
-@inject AuthState AuthState
 @implements IDisposable
 @rendermode InteractiveServer
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
 
 <h3>Storages</h3>
 
@@ -791,19 +790,6 @@ else
     }
     
     
-    protected override async Task OnAfterRenderAsync(bool firstRender)
-    {
-        if (AuthState.ReadResetRedirectToLogin())
-        {
-            await InvokeAsync(() =>
-            {
-                Task.Delay(200);
-                Navigation.NavigateTo("/login");
-            });
-        }
-    }
-
-
     /// <summary>
     /// Read the oauthError query parameter the agent's oauth2 callback appends to
     /// the return url in case the authentication did not succeed.
@@ -843,7 +829,6 @@ else
             _user = await HigginsServiceClient.GetUserAsync(-1, CancellationToken.None);
             if (null == _user)
             {
-                AuthState.TriggerRedirectToLogin();
                 return;
             }
 

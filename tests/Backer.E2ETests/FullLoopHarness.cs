@@ -91,11 +91,14 @@ public sealed class FullLoopHarness : IAsyncDisposable
     /// past the server's real 120s timeout.
     /// Without <paramref name="accountIsEntered"/> the agent starts like a new
     /// installation, until <see cref="EnterAccountAsync"/> is called.
+    /// <paramref name="agentTokenLifetime"/> is how long the agent's logins last,
+    /// an hour as in production if it is left out.
     /// </summary>
     public static async Task<FullLoopHarness> StartAsync(
         PostgresFixture fixture,
         Action<GitWorkerOptions>? configureGitWorkerOptions = null,
-        bool accountIsEntered = true)
+        bool accountIsEntered = true,
+        TimeSpan? agentTokenLifetime = null)
     {
         /*
          * SchedulerMode.Enabled is what makes a Rule turn into a Job; HubMode.Real
@@ -112,6 +115,7 @@ public sealed class FullLoopHarness : IAsyncDisposable
          */
         _ = api.Services;
         var token = await api.RegisterAndGetTokenAsync(email, Password);
+        api.DefaultTokenLifetime = agentTokenLifetime;
 
         var agent = await AgentHostFactory.CreateAsync(new AgentHostOptions
         {

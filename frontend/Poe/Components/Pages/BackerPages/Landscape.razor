@@ -3,11 +3,9 @@
 @using Hannibal.Models
 @using Microsoft.AspNetCore.Authorization
 @using Microsoft.AspNetCore.Identity
-@using Poe.Services
 @inject IHannibalServiceClient HannibalServiceClient
 @inject NavigationManager Navigation
 @inject Tools.AppBasePath BasePath
-@inject AuthState AuthState
 @implements IDisposable
 @rendermode InteractiveServer
 @attribute [Authorize]
@@ -152,18 +150,6 @@ else
     {
     }
 
-    protected override async Task OnAfterRenderAsync(bool firstRender)
-    {
-        if (AuthState.ReadResetRedirectToLogin())
-        {
-            await InvokeAsync(() =>
-            {
-                Task.Delay(200);
-                Navigation.NavigateTo("/login");
-            });
-        }
-    }
-
     protected override async Task OnInitializedAsync()
     {
         try
@@ -171,7 +157,6 @@ else
             _user = await HannibalServiceClient.GetUserAsync(-1, CancellationToken.None);
             if (null == _user)
             {
-                AuthState.TriggerRedirectToLogin();
                 return;
             }
 

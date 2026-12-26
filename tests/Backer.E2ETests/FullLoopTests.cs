@@ -263,4 +263,38 @@ public class FullLoopTests
         await harness.Stub.WaitForRequestAsync("/job/stop", timeout: TimeSpan.FromSeconds(30));
         harness.Stub.RequestsFor("/sync/copy").Should().ContainSingle();
     }
+
+    /// <summary>
+    /// The agent's login ends every two seconds here: while it transfers, while its
+    /// connection to the hub is open, and before it connects again. It logs in anew each
+    /// time and nobody notices.
+    /// </summary>
+    [SkippableFact]
+    public async Task AnAgentWhoseLoginExpires_CarriesOn()
+    {
+        _fixture.SkipIfUnavailable();
+        await _fixture.ResetAsync();
+        var lifetime = TimeSpan.FromSeconds(2);
+        await using var harness = await FullLoopHarness.StartAsync(_fixture, agentTokenLifetime: lifetime);
+        var behaviour = harness.Stub.Script.Default;
+        behaviour.NeverFinish = true;
+
+        var ruleId = await CreateCopyRuleAsync(harness);
+        await harness.Stub.WaitForRequestAsync("/sync/copy", timeout: TimeSpan.FromSeconds(60));
+        var firstReport = (await harness.WaitForAsync(
+            context => context.Jobs.FirstOrDefaultAsync(j => j.State == Job.JobState.Executing),
+            "the job to run")).LastReported;
+
+        await harness.WaitForAsync(
+            context => context.Jobs.FirstOrDefaultAsync(j =>
+                j.State == Job.JobState.Executing && j.LastReported > firstReport + 2 * lifetime),
+            "a report made after the login has expired");
+
+        await harness.Agent.HannibalConnection.StopAsync();
+        await harness.Agent.WaitForHubStateAsync(HubConnectionState.Connected);
+
+        harness.Stub.RequestsFor("/sync/copy").Should().ContainSingle("the transfer was not interrupted");
+        (await harness.WithContextAsync(context => context.Jobs.SingleAsync()))
+            .FromRuleId.Should().Be(ruleId);
+    }
 }

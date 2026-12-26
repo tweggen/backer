@@ -1,7 +1,6 @@
 # Logins that end
 
-Status: **proposed, waiting for the owner's approval.** Ticket: BAK-75. Written against `origin/main`
-at `a6f3a51`.
+Status: **approved on 2026-12-26, implemented.** Ticket: BAK-75. Written against `origin/main` at `a6f3a51`.
 
 ## Problem
 
@@ -40,22 +39,24 @@ account, or replacing `Jwt__Key` for everybody, ends it.
 | | Question | Recommendation |
 |---|---|---|
 | D1 | How long does a login on the website last? | **Decided on 2026-12-26:** 90 days with "Remember me", which is less of a nuisance than 30, and 72 hours without, so that it lasts for a weekend |
-| D2 | Does a new password end all logins? | Yes. Otherwise a stolen login stays valid for up to 90 days. The agents stop at once then, until they are given the new password, and a transfer that is running counts as failed |
-| D3 | Renew the website's login silently instead? | No. That needs a second kind of login, stored on the server, and more code that has to be right. It can be added if logging in every three months is a nuisance |
-| D4 | "Change password" in the same step? | Yes. Without it, D2 helps nobody |
+| D2 | Does a new password end all logins? | **Decided:** Yes. Otherwise a stolen login stays valid for up to 90 days. The agents stop at once then, until they are given the new password. A transfer that is running goes on, but counts as failed if that takes more than two minutes (found in the review; ending it is BAK-109) |
+| D3 | Renew the website's login silently instead? | **Decided:** No. That needs a second kind of login, stored on the server, and more code that has to be right. It can be added if logging in every three months is a nuisance |
+| D4 | "Change password" in the same step? | **Decided:** Yes. Without it, D2 helps nobody |
 
 ## Gates
 
-- [ ] 1 On every route that needs a login, an expired one gets 401; so does one whose account has a new
+- [x] 1 On every route that needs a login, an expired one gets 401; so does one whose account has a new
       password since. Integration tests for both, and for the limit of 90 days.
-- [ ] 2 An agent whose login expires carries on: next request, running transfer, and reconnect of the hub.
-      Tested with a login of a few seconds and the tolerance switched off.
-- [ ] 3 In a browser: after the login has expired, every page leads to the login page, and logging in works
-      from there. With and without "Remember me".
-- [ ] 4 A page that stays open while its login expires leads to the login page with the next click: tried
+      *(`A_token_is_worth_nothing_once_it_expired_or_its_user_is_deleted_or_has_a_new_password`,
+      `A_login_lasts_as_long_as_asked_for_but_90_days_at_most`)*
+- [x] 2 An agent whose login expires carries on: next request, running transfer, and reconnect of the hub.
+      Tested with a login of a few seconds and the tolerance switched off. *(`AnAgentWhoseLoginExpires_CarriesOn`)*
+- [x] 3 In a browser: after the login has expired, every page leads to the login page, and logging in works
+      from there. With and without "Remember me". *(The start page `/` offers "Sign In" instead)*
+- [x] 4 A page that stays open while its login expires leads to the login page with the next click: tried
       with a menu entry, "Delete" of a storage and of a rule, "Clear Finished Jobs" and "Delete Account".
-- [ ] 5 Changing the password in a browser: wrong old password, right one, and then the login page.
-- [ ] 6 `CLAUDE.md` and `docs/AUTHENTICATION.md` describe it, and `plan-multi-user-security.md` no longer
+- [x] 5 Changing the password in a browser: wrong old password, right one, and then the login page.
+- [x] 6 `CLAUDE.md` and `docs/AUTHENTICATION.md` describe it, and `plan-multi-user-security.md` no longer
       lists it as open.
 
 One step, one PR, no migration.
@@ -77,4 +78,5 @@ BAK-89 has to take care of both.
   stops within about an hour. That is intended, but it can surprise.
 - A login that was copied from the browser still works until it expires or the password is changed.
   Logging out only deletes it in the browser.
+- Changing the settings for two-factor login ends all logins too. The website has no page for them.
 - After a new password, other browsers still show the name on the home page until another page is opened.

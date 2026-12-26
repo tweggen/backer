@@ -213,9 +213,13 @@ dotnet publish YourBacker\YourBacker.csproj  -c Release -r win-x64
 ## Authentication
 
 JWT-based authentication with auto-refresh:
-- API issues tokens via `/api/authb/v1/token`
+- API issues tokens via `/api/authb/v1/token`. They last an hour, or as long as the caller asks, 90 days
+  at most. A token also ends when its account is deleted or gets a new password (`ITokenService.IsCurrent`)
 - `AutoAuthHandler` in BackerAgent intercepts 401s and auto-refreshes
-- Frontend uses cookie auth with `HttpContextTokenProvider` for API calls
+- Frontend uses cookie auth with `HttpContextTokenProvider` for API calls. A login lasts 90 days with
+  "Remember me" and 72 hours without; both cookies end with the token. When the Api refuses it,
+  `FrontendHttpRedirectHandler` leads to the login page, so pages need no code for that. Protected
+  pages carry `[Authorize]`
 - `Jwt:Issuer` and `Jwt:Audience` are in `appsettings.json`; `Jwt:Key` is not in the repository.
   Set `Jwt__Key` (live: in Coolify) or the user secret `Jwt:Key`; `scripts/dev-stack.sh` generates
   one. The Api refuses to start without a key of at least 32 bytes

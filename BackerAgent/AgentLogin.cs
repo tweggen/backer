@@ -22,6 +22,7 @@ public class AgentLogin
 
     private readonly object _lo = new();
     private (string Username, string Password)? _account;
+    private (string Username, string Password)? _refusedAccount;
 
     public AgentLogin(
         IConfiguration configuration,
@@ -68,6 +69,11 @@ public class AgentLogin
 
         if (loginRes.Result is not Ok<AccessTokenResponse> okResult)
         {
+            if (loginRes.Result is ProblemHttpResult { StatusCode: StatusCodes.Status401Unauthorized })
+            {
+                _warnOfRefusal(account);
+            }
+
             return "";
         }
 
@@ -81,10 +87,30 @@ public class AgentLogin
             }
 
             _account = account;
+            _refusedAccount = null;
             _tokenProvider.SetToken(token);
         }
 
         return token;
+    }
+
+
+    /// <summary>Once for each password: the agent tries again all the time.</summary>
+    private void _warnOfRefusal((string Username, string Password) account)
+    {
+        lock (_lo)
+        {
+            if (_refusedAccount == account)
+            {
+                return;
+            }
+
+            _refusedAccount = account;
+        }
+
+        _logger.LogWarning(
+            "The Backer server refuses the stored user name or password. "
+            + "No backups run until the right ones are entered in YourBacker.");
     }
 
 

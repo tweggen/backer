@@ -90,7 +90,7 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
         {
             ValidateIssuer = true,
             ValidateAudience = true,
-            ValidateLifetime = false, // TXWTODO: This is bad
+            ValidateLifetime = true,
             ValidateIssuerSigningKey = true,
             ValidIssuer = builder.Configuration["Jwt:Issuer"],
             ValidAudience = builder.Configuration["Jwt:Audience"],
@@ -108,14 +108,23 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             OnTokenValidated = async context =>
             {
                 /*
-                 * A token outlives the account it was issued for. Failing here
-                 * answers 401 on every route, before any of them looks for data.
+                 * A token outlives the account it was issued for, and its
+                 * password. Failing here answers 401 on every route, before any
+                 * of them looks for data.
                  */
                 var userManager = context.HttpContext.RequestServices
                     .GetRequiredService<UserManager<IdentityUser>>();
-                if (null == await userManager.GetUserAsync(context.Principal!))
+                var user = await userManager.GetUserAsync(context.Principal!);
+                if (null == user)
                 {
                     context.Fail("The user of this token does not exist.");
+                    return;
+                }
+
+                var tokenService = context.HttpContext.RequestServices.GetRequiredService<ITokenService>();
+                if (!tokenService.IsCurrent(context.Principal!, user))
+                {
+                    context.Fail("The password was changed after this token was issued.");
                     return;
                 }
 
@@ -198,7 +207,8 @@ app.MapPost("/api/authb/v1/token", async (
     SignInManager<IdentityUser> signInManager,
     UserManager<IdentityUser> userManager,
     ITokenService tokenService,
-    LoginRequest loginRequest) =>
+    LoginRequest loginRequest,
+    [FromQuery] long? lifetimeSeconds) =>
     {
         var user = await userManager.FindByEmailAsync(loginRequest.Email);
         if (user == null || !await userManager.CheckPasswordAsync(user, loginRequest.Password))
@@ -206,12 +216,15 @@ app.MapPost("/api/authb/v1/token", async (
             return TypedResults.Unauthorized();
         }
 
-        var token = tokenService.CreateToken(user); // Your custom JWT logic
+        var lifetime = TimeSpan.FromSeconds(Math.Clamp(
+            lifetimeSeconds ?? (long)ITokenService.DefaultLifetime.TotalSeconds,
+            1, (long)ITokenService.MaxLifetime.TotalSeconds));
+        var token = tokenService.CreateToken(user, lifetime);
         Results<Ok<AccessTokenResponse>, EmptyHttpResult, ProblemHttpResult, UnauthorizedHttpResult>
             result = TypedResults.Ok(new AccessTokenResponse
         {
             AccessToken = token,
-            ExpiresIn = 3600,
+            ExpiresIn = (long)lifetime.TotalSeconds,
             RefreshToken = ""
         });
         
