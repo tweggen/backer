@@ -69,8 +69,7 @@ One step, one PR, no migration.
 
 The hub, which tells agents that there is work. It still accepts connections without a valid login, and an
 open one stays open. Its messages contain ids, states and names of storages, no credentials and no files.
-BAK-89 has to
-take care of both.
+BAK-89 has to take care of both.
 
 ## Risk
 
