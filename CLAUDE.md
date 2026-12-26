@@ -43,7 +43,7 @@ For this repository specifically:
   otherwise; all seven suites measured on Linux 2026-12-26 against a local PostgreSQL:
   `Hannibal.Tests` 177 of 179, `WorkerRClone.Tests` 52 of 53 (the opt-in OneDrive check skips),
   `Tools.Tests` 9 of 9, `WorkerGit.Tests` 28 of 30 (one skips), `Hannibal.IntegrationTests` 264
-  of 264, `BackerAgent.IntegrationTests` 76 of 79, `Backer.E2ETests` 11 of 12. `Hannibal.IntegrationTests`
+  of 264, `BackerAgent.IntegrationTests` 84 of 87, `Backer.E2ETests` 11 of 12. `Hannibal.IntegrationTests`
   and `Backer.E2ETests` skip cleanly with no PostgreSQL — a fully skipped suite also exits 0, so
   confirm they ran before calling integration coverage green.
 - **No CI.** There is no `.github/`, so nothing checks a PR and `NASSAU-PROCESS.md` §9's CI
