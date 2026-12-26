@@ -98,8 +98,11 @@ Each step is one ticket and one PR.
 the job exists, also while the upstream job is still running. D5 ("a job that is running blocks as long
 as it runs") is then kept by the server when it hands out jobs (`AcquireNextJobAsync`) and when an agent
 comes back to one (`ReportJobAsync`). The day starts again when the server restarts or somebody edits the
-waiting rule. Not covered: deleting the rule or an endpoint of a running job. The agent stops with its
-next report, seconds later.
+waiting rule. That only the owner reports a job takes effect when the agents are updated: until then, all
+of them have the same name. Not covered:
+- Deleting the rule, an endpoint or a storage of a running job, also by an import that replaces everything.
+  The agent stops with its next report, seconds later.
+- Changing the base path of a local storage while a job uses it.
 
 ### Step 2: the agent says whether something changed (server and agent)
 - [ ] 2.1 rclone: right for copy and sync, for new, changed, deleted and renamed files, and for a run

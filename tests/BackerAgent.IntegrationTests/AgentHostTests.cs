@@ -94,6 +94,12 @@ public class AgentHostTests
         await WaitUntilAsync(
             () => AcquireCallCount(factory) >= 1,
             "the agent never called AcquireNextJobAsync after reaching Running");
+
+        // A number counted per process would be the same on every computer.
+        var asked = factory.Hannibal.ReceivedCalls().First(call =>
+            call.GetMethodInfo().Name == nameof(IHannibalServiceClient.AcquireNextJobAsync));
+        ((Hannibal.Models.AcquireParams)asked.GetArguments()[0]!).Owner
+            .Should().MatchRegex("^worker-(rclone|git)-[0-9a-f]{32}$");
     }
 
     [Fact]
