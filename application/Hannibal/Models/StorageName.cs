@@ -10,10 +10,10 @@ public static class StorageName
 {
     /**
      * rclone's configNameRe (fs/fspath). Its \w is ASCII only, the one of .NET
-     * is not.
+     * is not. With backtracking, a name of many '-' takes minutes.
      */
     private static readonly Regex _rclonePattern = new(
-        @"^[0-9A-Za-z_\p{L}\p{N}.+@]+(?:[ -]+[0-9A-Za-z_\p{L}\p{N}.+@-]+)*\z", RegexOptions.Compiled);
+        @"^[0-9A-Za-z_\p{L}\p{N}.+@]+(?:[ -]+[0-9A-Za-z_\p{L}\p{N}.+@-]+)*\z", RegexOptions.NonBacktracking);
 
     private static readonly Regex _gitPattern = new(@"^[a-z0-9][a-z0-9_-]*\z", RegexOptions.Compiled);
 

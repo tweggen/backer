@@ -33,6 +33,12 @@ public class StorageNameTests
         => (StorageName.Error("onedrive", name) == null).Should().Be(isAccepted);
 
 
+    [Fact]
+    public void ALongName_IsCheckedAtOnce()
+        => new Action(() => StorageName.Error("onedrive", "a" + new string('-', 2000) + "!"))
+            .ExecutionTime().Should().BeLessThan(TimeSpan.FromSeconds(5));
+
+
     /// <summary>The name is that of a folder in the cache too, on systems with and without upper case.</summary>
     [Theory]
     [InlineData("github_mirror-1", true)]

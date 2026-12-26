@@ -88,30 +88,50 @@ public class StorageNameValidationTests : ApiIntegrationTestBase
 
     /// <summary>Everything is deleted before such an import, so it must be refused as a whole.</summary>
     [SkippableTheory]
-    [InlineData("", "dropbox", "must not be empty")]
+    [InlineData("", "dropbox", "without a name")]
+    [InlineData(null, "dropbox", "without a name")]
     [InlineData("/Backups", "dropbox", "not a folder")]
     [InlineData("cloud", "CLOUD", "two storages")]
-    public async Task AnImportWithAnUnusableName_ChangesNothing(string first, string second, string error)
+    public async Task AnImportWithAnUnusableName_ChangesNothing(string? first, string second, string error)
     {
         await ArrangeAsync();
         var (client, _) = await _newUserAsync("name-import");
         await _shouldAnswerAsync(await _createAsync(client, "onedrive", "existing"), null);
 
-        var import = await client.PostAsJsonAsync("/api/hannibal/v1/config/import", new ConfigImportRequest
-        {
-            ConfigJson = JsonSerializer.Serialize(new ConfigExport
-            {
-                Storages =
-                [
-                    new StorageExport { UriSchema = first, Technology = "onedrive" },
-                    new StorageExport { UriSchema = second, Technology = "dropbox" }
-                ]
-            }),
-            MergeStrategy = MergeStrategy.ReplaceAll
-        });
+        var answer = await _importAsync(client, MergeStrategy.ReplaceAll,
+            new StorageExport { UriSchema = first!, Technology = "onedrive" },
+            new StorageExport { UriSchema = second, Technology = "dropbox" });
 
-        (await import.Content.ReadAsStringAsync()).Should().Contain(error);
+        answer.Should().Contain(error);
         (await _storagesAsync(client)).Select(s => s.UriSchema).Should().Equal("existing");
+    }
+
+
+    /// <summary>
+    /// The storage would keep its tokens and its endpoints, but become one of another type.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData("", "dropbox", "without a name")]
+    [InlineData("cloud", "dropbox", "not clear")]
+    [InlineData("cloud", "git", "not clear")]
+    [InlineData("twice", "onedrive", "not clear")]
+    public async Task AnImport_DoesNotOverwriteAnotherStorage(string name, string technology, string error)
+    {
+        await ArrangeAsync();
+        var (client, userId) = await _newUserAsync("name-overwrite");
+        await using (var context = Fixture.CreateContext())
+        {
+            context.Storages.AddRange(new[] { "", "cloud", "twice", "twice" }.Select(
+                existing => new Storage { UserId = userId, Technology = "onedrive", UriSchema = existing }));
+            await context.SaveChangesAsync();
+        }
+
+        var answer = await _importAsync(client, MergeStrategy.UpdateExisting,
+            new StorageExport { UriSchema = name, Technology = technology, OAuth2Email = "other@example.com" });
+
+        answer.Should().Contain(error);
+        (await _storagesAsync(client)).Should().HaveCount(4)
+            .And.OnlyContain(s => s.Technology == "onedrive" && s.OAuth2Email == "");
     }
 
 
@@ -121,6 +141,17 @@ public class StorageNameValidationTests : ApiIntegrationTestBase
         var client = await CreateAuthenticatedClientAsync(email, Password);
         await using var context = Fixture.CreateContext();
         return (client, (await context.Users.SingleAsync(u => u.Email == email)).Id);
+    }
+
+    private static async Task<string> _importAsync(
+        HttpClient client, MergeStrategy strategy, params StorageExport[] storages)
+    {
+        var response = await client.PostAsJsonAsync("/api/hannibal/v1/config/import", new ConfigImportRequest
+        {
+            ConfigJson = JsonSerializer.Serialize(new ConfigExport { Storages = [..storages] }),
+            MergeStrategy = strategy
+        });
+        return await response.Content.ReadAsStringAsync();
     }
 
     private static Task<HttpResponseMessage> _createAsync(HttpClient client, string technology, string name)
