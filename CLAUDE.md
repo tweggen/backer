@@ -123,9 +123,10 @@ docker-compose up
 # compile aborts with "No files found matching ...\contrib\git\*" without it.
 # For win-x64 both projects publish self-contained, with .NET inside. Do not turn
 # that off: installed over such a version, neither program would start.
+# The installer packs everything in the publish folders and everybody can read it,
+# so no local file may get there. The scripts (Git Bash) empty the folders first.
 powershell -ExecutionPolicy Bypass -File contrib\fetch-mingit.ps1
-dotnet publish BackerAgent\BackerAgent.csproj -c Release -r win-x64
-dotnet publish YourBacker\YourBacker.csproj  -c Release -r win-x64
+./BackerAgent/release.sh && ./YourBacker/release.sh
 & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" BackerInstaller.iss
 ```
 
