@@ -619,17 +619,33 @@ public class RuleChainTests : RuleTestBase
 
 
     /// <summary>Whoever has accepted that some files are missing has not accepted it for others.</summary>
-    [SkippableFact]
-    public Task Consent_ends_when_the_source_is_complete_again() => _runTestAsync(async world =>
+    [SkippableTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task Consent_ends_when_the_source_is_complete_again(bool wasSilent) => _runTestAsync(async world =>
     {
         var (writer, sync, _) = await _failWriterAsync(world);
-        await _readyJobAsync(world, sync);
+        var jobId = await _readyJobAsync(world, sync);
+        if (wasSilent)
+        {
+            await _setStateAsync(sync, Job.JobState.Executing);
+            await using var context = Fixture.CreateContext();
+            await context.Jobs.Where(j => j.Id == jobId)
+                .ExecuteUpdateAsync(s => s.SetProperty(j => j.State, Failed));
+        }
 
         await _runAndFinishAsync(world, writer);
-        await _jobsStayAsync(sync, Done, Ready);
+        await _jobsStayAsync(sync, Done, wasSilent ? Failed : Ready);
         await _runAndFinishAsync(world, writer, Failed);
 
-        await _jobsStayAsync(sync, Done);
+        if (wasSilent)
+        {
+            (await _reportAsync(world.Client, jobId, Job.JobState.Executing)).Should().Be(-1);
+        }
+        else
+        {
+            await _jobsStayAsync(sync, Done);
+        }
     });
 
 
