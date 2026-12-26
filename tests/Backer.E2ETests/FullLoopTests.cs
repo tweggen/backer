@@ -109,6 +109,8 @@ public class FullLoopTests
     public async Task ARenamedStorage_ReachesTheRunningAgent()
     {
         await using var harness = await ArrangeAsync();
+        // Only then it hears of changes. Otherwise it learns the name with the next job.
+        await harness.Agent.WaitForHubStateAsync(HubConnectionState.Connected);
         var id = await CreateStorageAsync(harness, "before", "");
         var configFile = Path.Combine(harness.Agent.RCloneConfigDirectory, "backer-rclone.conf");
 
