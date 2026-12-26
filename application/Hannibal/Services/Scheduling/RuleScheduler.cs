@@ -588,7 +588,7 @@ public class RuleScheduler : BackgroundService, ISchedulerEventPublisher
         {
             try
             {
-                await FailSilentJobAsync(context, silent, found.Id, found.UserId, now, cancellationToken);
+                await FailSilentJobAsync(context, silent, found.Id, found.UserId, cancellationToken);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -599,8 +599,7 @@ public class RuleScheduler : BackgroundService, ISchedulerEventPublisher
     }
 
     private async Task FailSilentJobAsync(
-        HannibalContext context, IQueryable<Job> silent, int jobId, string userId, DateTime now,
-        CancellationToken cancellationToken)
+        HannibalContext context, IQueryable<Job> silent, int jobId, string userId, CancellationToken cancellationToken)
     {
         context.ChangeTracker.Clear();
         await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
@@ -615,8 +614,10 @@ public class RuleScheduler : BackgroundService, ISchedulerEventPublisher
         }
 
         job.State = Job.JobState.DoneFailure;
+        // The time as of the lock: whoever has consented to an incomplete source before did not know of this.
         var readers = await RuleChain.RecordEndAsync(
-            context, job, isComplete: false, hasChanged: false, now, cancellationToken);
+            context, job, isComplete: false, hasChanged: false, _timeProvider.GetUtcNow().UtcDateTime,
+            cancellationToken);
         await context.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
 
