@@ -6,7 +6,6 @@ using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
 using Poe;
-using Poe.Services;
 using Tools;
 
 var basePath =  Environment.GetEnvironmentVariable("ASPNETCORE_BASEPATH");
@@ -25,25 +24,14 @@ builder.Logging.AddSimpleConsole(options =>
 });
 
 builder.Services
-    .AddScoped<AuthState>()
     .AddScoped<RegistrationState>();
 
 builder.Services
     // Clients
-    .AddTransient<Poe.FrontendHttpRedirectHandler>()
     .AddTransient<IdentityCookieHandler>()
-    .AddIdentityApiClient(builder.Configuration)
+    .AddFrontendIdentityApiClient()
     .AddHttpContextAccessor();
 
-/*
- * Deleting an account needs the user's token. Added here and not in
- * AddIdentityApiClient, because the agent uses that one to obtain its token in
- * the first place. Typed clients are named after their interface.
- */
-builder.Services
-    .AddHttpClient(nameof(IIdentityApiService))
-        .AddHttpMessageHandler<AddTokenHandler>();
-    
 builder.Services
     .AddHttpClient("AuthenticatedClient")
         .AddHttpMessageHandler<IdentityCookieHandler>();
@@ -65,6 +53,8 @@ builder.Services.AddAuthentication(options =>
         options.LoginPath = $"{basePath}/login";
         options.LogoutPath = $"{basePath}/logout";
         options.AccessDeniedPath = $"{basePath}/access-denied";
+        // The login ends when the Api's token in it does, however often it is used.
+        options.SlidingExpiration = false;
     })
     ;
 

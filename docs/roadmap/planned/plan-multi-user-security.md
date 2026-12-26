@@ -277,11 +277,11 @@ exposed: reconnect the cloud accounts and change the passwords. This plan cannot
   secret, which rclone needs to refresh tokens. An administrator of that computer can read them.
 - The operator of the live server can read every user's stored tokens and passwords. The other
   person should know this before connecting their accounts.
-- Expired tokens are still accepted until BAK-75 is done.
+- Expired tokens: solved with BAK-75 (`plan-expired-logins.md`).
 
 ## Not in this plan
 
-- BAK-75 (expired tokens), the server half of BAK-76 (HTTP logging), BAK-86 (hardcoded email
+- BAK-75 (expired tokens, done since), the server half of BAK-76 (HTTP logging), BAK-86 (hardcoded email
   address), CI.
 - Stage 2 of D3 (BAK-89), which requires a login on the hub and on the OAuth2 callback; and D5
   (BAK-90), the replacement of the client secrets, which the owner does at the

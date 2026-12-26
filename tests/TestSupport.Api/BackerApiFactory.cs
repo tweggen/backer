@@ -1,10 +1,13 @@
 using System.Net.Http.Json;
+using System.Security.Claims;
 using Hannibal;
 using Hannibal.Configuration;
 using Hannibal.Data;
 using Hannibal.Services.Scheduling;
 using Microsoft.AspNetCore.Authentication.BearerToken;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.Data;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.SignalR;
@@ -16,6 +19,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using OAuth2.Infrastructure;
+using Tools;
 
 namespace TestSupport.Api;
 
@@ -122,6 +126,21 @@ public sealed class BackerApiFactory : WebApplicationFactory<Program>
     public StubOAuth2Transport? OAuth2Transport { get; set; }
 
 
+    /// <summary>
+    /// When set, logins last this long unless the caller asks for a duration, as
+    /// the website does and agents do not. May be changed while the host runs.
+    /// </summary>
+    public TimeSpan? DefaultTokenLifetime { get; set; }
+
+    private sealed class AdjustableTokenService(TokenService inner, BackerApiFactory api) : ITokenService
+    {
+        public string CreateToken(IdentityUser user, TimeSpan lifetime) => inner.CreateToken(
+            user, lifetime == ITokenService.DefaultLifetime ? api.DefaultTokenLifetime ?? lifetime : lifetime);
+
+        public bool IsCurrent(ClaimsPrincipal principal, IdentityUser user) => inner.IsCurrent(principal, user);
+    }
+
+
     private readonly SchedulerMode _schedulerMode;
     private readonly HubMode _hubMode;
     private readonly IReadOnlyDictionary<string, string?> _extraConfiguration;
@@ -172,6 +191,14 @@ public sealed class BackerApiFactory : WebApplicationFactory<Program>
             {
                 _removeRuleSchedulerHostedService(services);
             }
+
+            services.AddScoped<TokenService>();
+            services.RemoveAll<ITokenService>();
+            services.AddScoped<ITokenService>(sp =>
+                new AdjustableTokenService(sp.GetRequiredService<TokenService>(), this));
+            // A login ends to the second here, not after the usual five minutes of tolerance.
+            services.PostConfigure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme,
+                options => options.TokenValidationParameters.ClockSkew = TimeSpan.Zero);
 
             _overrideOAuth2Credentials(services);
             _overrideOAuth2ClientFactory(services);
@@ -404,6 +431,7 @@ public sealed class BackerApiFactory : WebApplicationFactory<Program>
         await fixture.ResetAsync();
         Hub.Clear();
         OAuth2Transport = null;
+        DefaultTokenLifetime = null;
     }
 
 

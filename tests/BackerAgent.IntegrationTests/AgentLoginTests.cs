@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Identity.Data;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using TestSupport.Agent;
@@ -80,6 +81,40 @@ public class AgentLoginTests
     }
 
 
+    /// <summary>
+    /// The user has to learn of a wrong password from the log, but the agent tries again
+    /// all the time. A server that is out of order is not the password's fault.
+    /// </summary>
+    [Fact]
+    public async Task ARefusedPassword_IsLoggedOnce()
+    {
+        Results<Ok<AccessTokenResponse>, EmptyHttpResult, ProblemHttpResult> answer =
+            TypedResults.Problem(statusCode: 503);
+        var identity = Substitute.For<IIdentityApiService>();
+        identity.TokenAsync(Arg.Any<LoginRequest>(), Arg.Any<CancellationToken>()).Returns(_ => answer);
+        var configuration = _configurationWithAccount();
+        var log = Substitute.For<ILogger<AgentLogin>>();
+        var login = _login(identity, configuration, log);
+        async Task<int> WarningsAfterLoginAsync()
+        {
+            await login.LoginAsync(CancellationToken.None);
+            return log.ReceivedCalls().Count(c => c.GetArguments()[0] is LogLevel.Warning);
+        }
+
+        (await WarningsAfterLoginAsync()).Should().Be(0);
+        answer = TypedResults.Problem(statusCode: 401);
+        (await WarningsAfterLoginAsync()).Should().Be(1);
+        (await WarningsAfterLoginAsync()).Should().Be(1);
+        configuration["RCloneService:BackerPassword"] = "also wrong";
+        (await WarningsAfterLoginAsync()).Should().Be(2);
+        answer = TypedResults.Ok(new AccessTokenResponse { AccessToken = "t", ExpiresIn = 1, RefreshToken = "" });
+        (await WarningsAfterLoginAsync()).Should().Be(2);
+        answer = TypedResults.Problem(statusCode: 401);
+        (await WarningsAfterLoginAsync()).Should().Be(3);
+        log.ReceivedCalls().Should().NotContain(c => c.GetArguments()[2]!.ToString()!.Contains("also wrong"));
+    }
+
+
     [Theory]
     [InlineData(true, true, HttpStatusCode.Redirect)]
     [InlineData(true, false, HttpStatusCode.BadRequest)]
@@ -128,19 +163,23 @@ public class AgentLoginTests
     }
 
 
-    private static AgentLogin _login(IIdentityApiService identity) => _login(
-        identity,
+    private static IConfiguration _configurationWithAccount() =>
         new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["RCloneService:BackerUsername"] = "user@example.com",
             ["RCloneService:BackerPassword"] = "password"
-        }).Build());
+        }).Build();
 
 
-    private static AgentLogin _login(IIdentityApiService identity, IConfiguration configuration) => new(
+    private static AgentLogin _login(IIdentityApiService identity) =>
+        _login(identity, _configurationWithAccount());
+
+
+    private static AgentLogin _login(
+        IIdentityApiService identity, IConfiguration configuration, ILogger<AgentLogin>? logger = null) => new(
         configuration,
         new ServiceCollection().AddSingleton(identity).BuildServiceProvider()
             .GetRequiredService<IServiceScopeFactory>(),
         new ConstantTokenProvider(null!),
-        NullLogger<AgentLogin>.Instance);
+        logger ?? NullLogger<AgentLogin>.Instance);
 }

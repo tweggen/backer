@@ -64,80 +64,26 @@ The API serves as both the **token issuer** and the **resource server**.
 
 **Location:** `Api/Program.cs`
 
-```csharp
-app.MapPost("/api/authb/v1/token", async (
-    SignInManager<IdentityUser> signInManager,
-    UserManager<IdentityUser> userManager,
-    ITokenService tokenService,
-    LoginRequest loginRequest) =>
-{
-    var user = await userManager.FindByEmailAsync(loginRequest.Email);
-    if (user == null || !await userManager.CheckPasswordAsync(user, loginRequest.Password))
-    {
-        return TypedResults.Unauthorized();
-    }
-
-    var token = tokenService.CreateToken(user);
-    return TypedResults.Ok(new AccessTokenResponse
-    {
-        AccessToken = token,
-        ExpiresIn = 3600,
-        RefreshToken = ""
-    });
-});
-```
+A login lasts one hour. The caller can ask for another duration with `?lifetimeSeconds=`, and gets 90 days
+(`ITokenService.MaxLifetime`) at most. `ExpiresIn` in the answer is what the token really lasts. A wrong
+password gets 401 without a `WWW-Authenticate` header; a refused token on any other route gets 401 with
+one.
 
 #### Token Creation
 
 **Location:** `Tools/TokenService.cs`
 
-```csharp
-public string CreateToken(IdentityUser user)
-{
-    var claims = new List<Claim>
-    {
-        new Claim(JwtRegisteredClaimNames.Sub, user.Id),
-        new Claim(JwtRegisteredClaimNames.Email, user.Email ?? ""),
-        new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()),
-        new Claim(ClaimTypes.Name, user.UserName ?? "")
-    };
-
-    var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_configuration["Jwt:Key"]!));
-    var creds = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
-
-    var token = new JwtSecurityToken(
-        issuer: _configuration["Jwt:Issuer"],
-        audience: _configuration["Jwt:Audience"],
-        claims: claims,
-        expires: DateTime.UtcNow.AddHours(1),
-        signingCredentials: creds
-    );
-
-    return new JwtSecurityTokenHandler().WriteToken(token);
-}
-```
+Besides the claims listed under "JWT Token Structure", the token contains a hash of the account's security
+stamp. ASP.NET Identity changes the stamp with the password and with the settings for two-factor login. It
+is a hash because the content of a token is readable, and Identity derives codes from the stamp.
 
 #### JWT Validation Middleware
 
 **Location:** `Api/Program.cs`
 
-```csharp
-builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
-    .AddJwtBearer(options =>
-    {
-        options.TokenValidationParameters = new TokenValidationParameters
-        {
-            ValidateIssuer = true,
-            ValidateAudience = true,
-            ValidateLifetime = false,  // TODO: Enable in production
-            ValidateIssuerSigningKey = true,
-            ValidIssuer = builder.Configuration["Jwt:Issuer"],
-            ValidAudience = builder.Configuration["Jwt:Audience"],
-            IssuerSigningKey = new SymmetricSecurityKey(
-                Encoding.UTF8.GetBytes(builder.Configuration["Jwt:Key"]!))
-        };
-    });
-```
+A token is accepted if issuer, audience, signature and time are right (five minutes of tolerance), its
+account exists, and the account's security stamp is still the same. So a new password ends all logins of the
+account at once. A connection to the hub that is already open stays open (BAK-89).
 
 #### Configuration
 
@@ -245,6 +191,7 @@ protected override async Task<HttpResponseMessage> SendAsync(
   login. `RCloneService:UrlSignalR` must be set, but is not used for the connection.
 - The first account that logs in is used until the agent is restarted, because rclone runs with that
   account's storages. A changed password for the same account is used at the next login.
+- When the server refuses the password, the agent writes one warning to its log and keeps trying.
 - It logs in before it forwards an OAuth2 code, and does not forward it when that fails. The server
   refuses a code from a user other than the one who started the login.
 - Agents built before this still connect and call back without a token. The server accepts that for
@@ -292,62 +239,34 @@ services
 
 ### 3. Frontend (Poe/Blazor) - User-Initiated Authentication
 
-The frontend uses ASP.NET Identity for cookie-based authentication, then extracts tokens for API calls.
+The login page asks the API for a token and keeps it in a cookie. Blazor pages send it with every call.
 
 #### Key Components
 
 | Component | Purpose |
 |-----------|---------|
-| Cookie Authentication | User logs in via UI, session maintained via cookie |
-| `HttpContextTokenProvider` | Extracts JWT from authenticated user's claims |
-| `AddTokenHandler` | Adds token to outgoing HTTP requests |
+| Cookie `.AspNetCore.Cookies` | Tells the website who is logged in |
+| Cookie `access_token` | The API's token |
+| `HttpContextTokenProvider` | Reads the token from its cookie |
+| `AddTokenHandler` | Adds the token to outgoing HTTP requests |
+| `FrontendHttpRedirectHandler` | Leads to the login page when the API refuses the token |
 
-#### Authentication Flow
+#### How long a login lasts
 
-```
-1. User visits login page
-   ↓
-2. Enters email/password
-   ↓
-3. ASP.NET Identity validates credentials
-   ↓
-4. Session cookie set in browser
-   ↓
-5. User makes API request via Blazor
-   ↓
-6. HttpContextTokenProvider extracts token from claims
-   ↓
-7. AddTokenHandler adds Bearer token to request
-   ↓
-8. API validates token → 200 OK
-```
+- 90 days with "Remember me" and 72 hours without, counted from the login. Using the website does not
+  extend it. Without "Remember me" it also ends with the browser session.
+- Both cookies end together with the token. Every page with `[Authorize]` then leads to the login page.
+- After a new password the cookies are still there in other browsers, but the API refuses the token. The
+  next page or button that needs the API leads to the login page. Only the dashboard, which asks for
+  nothing, still shows the name.
+- `FrontendHttpRedirectHandler` is created with the page's `NavigationManager`
+  (`frontend/Poe/DependencyInjection.cs`). `AddHttpMessageHandler` would not do: the factory creates
+  handlers in a scope of its own. The refused call does not return, so that no error flashes up.
 
-#### HttpContextTokenProvider
+#### Changing the password
 
-**Location:** `Tools/HttpContextTokenProvider.cs`
-
-```csharp
-public class HttpContextTokenProvider : ITokenProvider
-{
-    private readonly IHttpContextAccessor _httpContextAccessor;
-
-    public HttpContextTokenProvider(IHttpContextAccessor httpContextAccessor)
-    {
-        _httpContextAccessor = httpContextAccessor;
-    }
-
-    public async Task<string?> GetToken()
-    {
-        var user = _httpContextAccessor.HttpContext?.User;
-        if (user != null && user.Identity?.IsAuthenticated == true)
-        {
-            var tokenClaim = user.Claims.FirstOrDefault(c => c.Type == "access_token");
-            return tokenClaim?.Value;
-        }
-        return null;
-    }
-}
-```
+On the Account page. It uses Identity's `POST /api/auth/v1/manage/info`. All logins of the account end, and
+the agents stop until the new password is entered in YourBacker.
 
 #### AddTokenHandler
 
@@ -382,7 +301,7 @@ The system uses different token providers depending on context:
 | Provider | Used By | Storage | Purpose |
 |----------|---------|---------|---------|
 | `ConstantTokenProvider` | BackerAgent | In-memory | Stores token obtained via AutoAuthHandler |
-| `HttpContextTokenProvider` | Frontend | HTTP Context Claims | Extracts token from authenticated user |
+| `HttpContextTokenProvider` | Frontend | Cookie `access_token` | Reads the token of the logged-in user |
 
 ### ITokenProvider Interface
 
@@ -415,6 +334,7 @@ public interface IStaticTokenProvider : ITokenProvider
 | `jti` | Unique token identifier |
 | `name` | Username |
 | `role` | User roles (if any) |
+| `stamp` | Hash of the account's security stamp |
 | `exp` | Expiration timestamp |
 | `iss` | Token issuer |
 | `aud` | Token audience |
@@ -439,16 +359,11 @@ public interface IStaticTokenProvider : ITokenProvider
 
 ### Current Limitations
 
-1. **Lifetime Validation Disabled**
-   ```csharp
-   ValidateLifetime = false  // TODO: Enable in production
-   ```
-   Tokens never expire. Should be enabled for production.
+1. **No Refresh Tokens**
+   When the login of the website expires, the user logs in again. Logging out deletes it in the browser; a
+   copy stays valid until it expires or the password is changed.
 
-2. **No Refresh Tokens**
-   Current implementation doesn't use refresh tokens. When a token expires (if lifetime validation enabled), user must re-authenticate.
-
-3. **Credentials in Config**
+2. **Credentials in Config**
    BackerAgent stores credentials in appsettings. Consider using:
    - User secrets (development)
    - Environment variables (production)
@@ -456,21 +371,11 @@ public interface IStaticTokenProvider : ITokenProvider
 
 ### Recommendations
 
-1. **Enable Token Expiration**
-   ```csharp
-   ValidateLifetime = true
-   ```
-
-2. **Implement Refresh Tokens**
-   - Store refresh token alongside access token
-   - Auto-refresh before expiration
-   - Revoke refresh tokens on logout
-
-3. **Secure Credential Storage**
+1. **Secure Credential Storage**
    - Never commit credentials to source control
    - Use secrets management in production
 
-4. **HTTPS Only**
+2. **HTTPS Only**
    - Always use HTTPS in production
    - Tokens are sent in headers and can be intercepted
 
@@ -496,7 +401,7 @@ public interface IStaticTokenProvider : ITokenProvider
 **Symptom:** API logs show `❌ Authentication failed: ...`
 
 **Causes:**
-- Expired token (if lifetime validation enabled)
+- Expired token, or one from before a change of the password. Normal: the agent logs in again
 - Invalid signature (wrong key)
 - Clock skew between servers
 
@@ -525,7 +430,8 @@ public interface IStaticTokenProvider : ITokenProvider
 | `Tools/TokenService.cs` | API | Creates JWT tokens |
 | `Tools/AutoAuthHandler.cs` | BackerAgent | Auto-refresh on 401 |
 | `Tools/ConstantTokenProvider.cs` | BackerAgent | In-memory token storage |
-| `Tools/HttpContextTokenProvider.cs` | Frontend | Extract token from claims |
+| `Tools/HttpContextTokenProvider.cs` | Frontend | Reads the token from its cookie |
+| `frontend/Poe/DependencyInjection.cs` | Frontend | API clients, redirect to the login page |
 | `Tools/AddTokenHandler.cs` | Frontend | Add token to requests |
 | `Tools/ITokenProvider.cs` | Shared | Token provider interface |
 | `Tools/IStaticTokenProvider.cs` | Shared | Settable token provider interface |
@@ -547,7 +453,3 @@ public interface IStaticTokenProvider : ITokenProvider
 3. **Multi-Factor Authentication**
    - Add TOTP support for frontend login
    - Integrate with ASP.NET Identity MFA
-
-4. **Token Revocation**
-   - Maintain blacklist of revoked tokens
-   - Check on each request (performance consideration)

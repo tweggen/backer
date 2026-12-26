@@ -3,7 +3,9 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text;
 using FluentAssertions;
+using Hannibal.Client;
 using Microsoft.AspNetCore.Authentication.BearerToken;
+using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.Data;
 using Microsoft.Extensions.Configuration;
@@ -109,6 +111,67 @@ public class TokenEndpointTests : ApiIntegrationTestBase
 
         response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
     }
+
+
+    /// <summary>
+    /// The website asks for a duration and lets its cookies end with the token, so
+    /// the answer has to be what the token really says.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(72 * 3600, 72 * 3600)]
+    [InlineData(90 * 24 * 3600, 90 * 24 * 3600)]
+    [InlineData(1e12, 90 * 24 * 3600)]
+    [InlineData(-5, 1)]
+    public async Task A_login_lasts_as_long_as_asked_for_but_90_days_at_most(double asked, int expected)
+    {
+        await ArrangeAsync();
+        var email = UniqueEmail("token-lifetime");
+        await Api.RegisterAndGetTokenAsync(email, Password);
+        using var client = Api.CreateApiClient();
+
+        var response = await client.PostAsJsonAsync(
+            FormattableString.Invariant($"/api/authb/v1/token?lifetimeSeconds={asked:F0}"),
+            new LoginRequest { Email = email, Password = Password });
+
+        var answer = await response.Content.ReadFromJsonAsync<AccessTokenResponse>();
+        answer!.ExpiresIn.Should().Be(expected);
+        new JwtSecurityTokenHandler().ReadJwtToken(answer.AccessToken).ValidTo
+            .Should().BeCloseTo(DateTime.UtcNow.AddSeconds(expected), TimeSpan.FromSeconds(20));
+    }
+
+
+    /// <summary>With the client the website uses.</summary>
+    [SkippableFact]
+    public async Task A_new_password_needs_the_old_one_and_ends_the_logins_made_with_it()
+    {
+        await ArrangeAsync();
+        var email = UniqueEmail("change-password");
+        using var http = await CreateAuthenticatedClientAsync(email, Password);
+        var client = new IdentityApiService(http);
+        const string newPassword = "An0ther-One!";
+        Task<bool> LoginWorksAsync(string password) => _loginWorksAsync(client, email, password);
+
+        var refused = await client.ChangePasswordAsync("wrong", newPassword, CancellationToken.None);
+        refused.Result.Should().BeOfType<ValidationProblem>()
+            .Which.ProblemDetails.Errors.Values.SelectMany(e => e).Should().Equal("Incorrect password.");
+        var tooSimple = await client.ChangePasswordAsync(Password, "simple", CancellationToken.None);
+        tooSimple.Result.Should().BeOfType<ValidationProblem>()
+            .Which.ProblemDetails.Errors.Should().NotBeEmpty();
+        (await LoginWorksAsync(Password)).Should().BeTrue();
+        (await http.GetAsync("/api/hannibal/v1/storages")).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        (await client.ChangePasswordAsync(Password, newPassword, CancellationToken.None))
+            .Result.Should().BeOfType<Ok>();
+
+        (await http.GetAsync("/api/hannibal/v1/storages")).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        (await LoginWorksAsync(Password)).Should().BeFalse();
+        (await LoginWorksAsync(newPassword)).Should().BeTrue();
+    }
+
+
+    private static async Task<bool> _loginWorksAsync(IdentityApiService client, string email, string password) =>
+        (await client.TokenAsync(new LoginRequest { Email = email, Password = password }, CancellationToken.None))
+        .Result is Ok<AccessTokenResponse>;
 
 
     [SkippableFact]

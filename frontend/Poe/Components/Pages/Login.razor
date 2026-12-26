@@ -28,6 +28,12 @@
         {
             <div class="alert alert-danger">@ErrorMessage</div>
         }
+        else if (PasswordChanged)
+        {
+            <div class="alert alert-success">
+                Your password has been changed. Sign in with the new one, and enter it in YourBacker on each of your computers.
+            </div>
+        }
 
         <EditForm Model="@loginModel" OnValidSubmit="@HandleLogin" FormName="LoginForm" class="login-form">
             <div class="mb-3">
@@ -60,6 +66,9 @@
     [SupplyParameterFromForm(FormName = "LoginForm")]
     private LoginModel loginModel { get; set; } = new();
 
+    [SupplyParameterFromQuery]
+    private bool PasswordChanged { get; set; }
+
     private bool _registrationEnabled = false;
 
     protected override async Task OnInitializedAsync()
@@ -83,6 +92,20 @@
             
             if (result.Result is Ok<AccessTokenResponse>)
             {
+                // Without "Remember me" it still has to last for a weekend.
+                var tokenResult = await IdentityApiService.TokenAsync(
+                    loginRequest, CancellationToken.None,
+                    loginModel.RememberMe ? TimeSpan.FromDays(90) : TimeSpan.FromHours(72));
+                if (tokenResult.Result is not Ok<AccessTokenResponse> okTokenResult)
+                {
+                    ErrorMessage = "Login failed";
+                    return;
+                }
+
+                // Both cookies end with the token, or the website would think that somebody is logged in.
+                var token = okTokenResult.Value!;
+                var expires = DateTimeOffset.UtcNow.AddSeconds(token.ExpiresIn);
+
                 var claims = new List<Claim>
                 {
                     new Claim(ClaimTypes.Name, loginModel.Username),
@@ -94,32 +117,21 @@
                 var authProperties = new AuthenticationProperties
                 {
                     IsPersistent = loginModel.RememberMe,
-                    ExpiresUtc = loginModel.RememberMe ? DateTimeOffset.UtcNow.AddDays(30) : null
+                    ExpiresUtc = expires
                 };
                 
                 await HttpContextAccessor.HttpContext!.SignInAsync("Cookies", principal, authProperties);
 
-                var tokenResult = await IdentityApiService.TokenAsync(loginRequest, CancellationToken.None);
-                if (tokenResult.Result is Ok<AccessTokenResponse> okTokenResult)
+                HttpContextAccessor.HttpContext!.Response.Cookies.Append("access_token", token.AccessToken, new CookieOptions
                 {
-                    var token = okTokenResult.Value!.AccessToken;
-                    var cookieOptions = new CookieOptions
-                    {
-                        HttpOnly = true,
-                        Secure = true,
-                        // Lax (not Strict) so the cookie is still sent on the top-level
-                        // navigation back from an external OAuth2 provider (cross-site GET).
-                        SameSite = SameSiteMode.Lax
-                    };
-                    
-                    // Set expiration if "Remember Me" is checked
-                    if (loginModel.RememberMe)
-                    {
-                        cookieOptions.Expires = DateTimeOffset.UtcNow.AddDays(30);
-                    }
-                    
-                    HttpContextAccessor.HttpContext!.Response.Cookies.Append("access_token", token, cookieOptions);
-                }
+                    HttpOnly = true,
+                    Secure = true,
+                    // Lax (not Strict) so the cookie is still sent on the top-level
+                    // navigation back from an external OAuth2 provider (cross-site GET).
+                    SameSite = SameSiteMode.Lax,
+                    // Without "Remember me" it ends with the browser session, like the other cookie.
+                    Expires = loginModel.RememberMe ? expires : null
+                });
 
                 HttpContextAccessor.HttpContext!.Response.Redirect($"{BasePath.Value}/backer/");
             }

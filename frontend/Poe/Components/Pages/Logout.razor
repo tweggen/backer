@@ -18,6 +18,9 @@
 </div>
 
 @code {
+    [SupplyParameterFromQuery]
+    private bool PasswordChanged { get; set; }
+
     protected override async Task OnInitializedAsync()
     {
         await HttpContextAccessor.HttpContext!.SignOutAsync("Cookies");
@@ -25,6 +28,7 @@
         // Clear the access token cookie
         HttpContextAccessor.HttpContext!.Response.Cookies.Delete("access_token");
         
-        Navigation.NavigateTo($"{BasePath.Value}/", forceLoad: true);
+        Navigation.NavigateTo(
+            PasswordChanged ? $"{BasePath.Value}/login?passwordChanged=true" : $"{BasePath.Value}/", forceLoad: true);
     }
 }

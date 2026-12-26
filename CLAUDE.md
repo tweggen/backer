@@ -42,8 +42,8 @@ For this repository specifically:
   in `Backer.E2ETests`. Those five are Windows-only by construction, not broken code. Green
   otherwise; all seven suites measured on Linux 2026-12-26 against a local PostgreSQL:
   `Hannibal.Tests` 169 of 171, `WorkerRClone.Tests` 53 of 54 (the opt-in OneDrive check skips),
-  `Tools.Tests` 9 of 9, `WorkerGit.Tests` 28 of 30 (one skips), `Hannibal.IntegrationTests` 201
-  of 201, `BackerAgent.IntegrationTests` 54 of 57, `Backer.E2ETests` 10 of 11. `Hannibal.IntegrationTests`
+  `Tools.Tests` 9 of 9, `WorkerGit.Tests` 28 of 30 (one skips), `Hannibal.IntegrationTests` 206
+  of 206, `BackerAgent.IntegrationTests` 55 of 58, `Backer.E2ETests` 11 of 12. `Hannibal.IntegrationTests`
   and `Backer.E2ETests` skip cleanly with no PostgreSQL — a fully skipped suite also exits 0, so
   confirm they ran before calling integration coverage green.
 - **No CI.** There is no `.github/`, so nothing checks a PR and `NASSAU-PROCESS.md` §9's CI
@@ -213,9 +213,13 @@ dotnet publish YourBacker\YourBacker.csproj  -c Release -r win-x64
 ## Authentication
 
 JWT-based authentication with auto-refresh:
-- API issues tokens via `/api/authb/v1/token`
+- API issues tokens via `/api/authb/v1/token`. They last an hour, or as long as the caller asks, 90 days
+  at most. A token also ends when its account is deleted or gets a new password (`ITokenService.IsCurrent`)
 - `AutoAuthHandler` in BackerAgent intercepts 401s and auto-refreshes
-- Frontend uses cookie auth with `HttpContextTokenProvider` for API calls
+- Frontend uses cookie auth with `HttpContextTokenProvider` for API calls. A login lasts 90 days with
+  "Remember me" and 72 hours without; both cookies end with the token. When the Api refuses it,
+  `FrontendHttpRedirectHandler` leads to the login page, so pages need no code for that. Protected
+  pages carry `[Authorize]`
 - `Jwt:Issuer` and `Jwt:Audience` are in `appsettings.json`; `Jwt:Key` is not in the repository.
   Set `Jwt__Key` (live: in Coolify) or the user secret `Jwt:Key`; `scripts/dev-stack.sh` generates
   one. The Api refuses to start without a key of at least 32 bytes

@@ -346,22 +346,33 @@ public class UserIsolationTests : ApiIntegrationTestBase
 
 
     [SkippableFact]
-    public async Task A_token_is_worth_nothing_once_its_user_is_deleted_and_neither_is_no_token()
+    public async Task A_token_is_worth_nothing_once_it_expired_or_its_user_is_deleted_or_has_a_new_password()
     {
         await ArrangeAsync();
 
         var email = UniqueEmail("deleted");
         using var deleted = await CreateAuthenticatedClientAsync(email, Password);
         using var anonymous = Api.CreateApiClient();
-        (await deleted.GetAsync(V1 + "/storages")).StatusCode.Should().Be(HttpStatusCode.OK);
+        using var withOldPassword = await CreateAuthenticatedClientAsync(UniqueEmail("new-password"), Password);
+        Api.DefaultTokenLifetime = TimeSpan.FromSeconds(2);
+        using var expired = await CreateAuthenticatedClientAsync(UniqueEmail("expired"), Password);
+        foreach (var client in new[] { deleted, withOldPassword, expired })
+        {
+            (await client.GetAsync(V1 + "/storages")).StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+
         await Api.WithContextAsync(context =>
             context.Users.Where(u => u.Email == email).ExecuteDeleteAsync());
+        (await withOldPassword.PostAsJsonAsync(
+            "/api/auth/v1/manage/info", new { oldPassword = Password, newPassword = "N3w-Passw0rd!" }))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+        await Task.Delay(TimeSpan.FromSeconds(3));
 
         foreach (var route in _checks.Keys)
         {
             var (method, path) = (route.Split(' ')[0], route.Split(' ')[1]);
             path = System.Text.RegularExpressions.Regex.Replace(path, @"\{\w+\}", "1");
-            foreach (var client in new[] { deleted, anonymous })
+            foreach (var client in new[] { deleted, anonymous, withOldPassword, expired })
             {
                 using var request = new HttpRequestMessage(new HttpMethod(method), path);
                 (await client.SendAsync(request)).StatusCode.Should().Be(HttpStatusCode.Unauthorized, "of {0}", route);

@@ -5,13 +5,12 @@
 @using Microsoft.AspNetCore.Identity
 @using Microsoft.AspNetCore.SignalR.Client
 @using Microsoft.Extensions.Options
-@using Poe.Services
 @using Tools
 @rendermode InteractiveServer
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
 
 @inject IHannibalServiceClient HigginsServiceClient
 @inject IHannibalServiceClient HannibalServiceClient
-@inject AuthState AuthState
 @inject NavigationManager Navigation
 @inject Tools.AppBasePath BasePath
 @inject IOptions<HannibalServiceClientOptions> HannibalServiceClientOptions
@@ -143,19 +142,6 @@ else
     }
     
     
-    protected override async Task OnAfterRenderAsync(bool firstRender)
-    {
-        if (AuthState.ReadResetRedirectToLogin())
-        {
-            await InvokeAsync(() =>
-            {
-                Task.Delay(200);
-                Navigation.NavigateTo("/login");
-            });
-        }
-    }
-
-    
     protected override async Task OnInitializedAsync()
     {
         try
@@ -163,7 +149,6 @@ else
             _user = await HannibalServiceClient.GetUserAsync(-1, CancellationToken.None);
             if (null == _user)
             {
-                AuthState.TriggerRedirectToLogin();
                 return;
             }
 
