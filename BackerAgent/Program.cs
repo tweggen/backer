@@ -60,6 +60,8 @@ Log.Logger = new LoggerConfiguration()
     .WriteTo.Console(theme: Serilog.Sinks.SystemConsole.Themes.ConsoleTheme.None) // monochrome output
     .CreateLogger();
 
+Log.Information("BackerAgent {Version} starts.", Tools.VersionInfo.Current);
+
 builder.Host.UseSerilog();
 
 // Add basic services
@@ -284,14 +286,7 @@ app.MapGet("/config", async (
 });
 
 
-app.MapGet("/version", async (
-    HttpContext ctx,
-    CancellationToken cancellationToken
-) =>
-{
-    var version = Tools.VersionInfo.GetCurrent();
-    return Results.Ok(version);
-});
+app.MapGet("/version", () => Tools.VersionInfo.Current);
 
 
 app.MapGet("/jobtransfers", async (

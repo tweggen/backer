@@ -1,0 +1,13 @@
+<Project>
+  <PropertyGroup>
+    <!--
+      The version of all programs and of the installer. Raise it in the pull request
+      after which a new installer is handed out: the last number for corrections, the
+      middle one for new features.
+
+      The commit is not set here. .NET adds it by itself when it builds in a git folder,
+      see Tools/VersionInfo.cs.
+    -->
+    <Version>1.3.0</Version>
+  </PropertyGroup>
+</Project>

@@ -26,8 +26,9 @@ mkdir -p "$BUNDLE_PATH/Contents/Resources"
 # Copy the published files to MacOS folder
 cp -R "$OUTPUT_DIR/temp/"* "$BUNDLE_PATH/Contents/MacOS/"
 
-# Copy Info.plist
-cp Info.plist "$BUNDLE_PATH/Contents/"
+# Info.plist, with the version from Directory.Build.props
+VERSION="$(dotnet msbuild -getProperty:Version)"
+sed "s/@VERSION@/$VERSION/" Info.plist > "$BUNDLE_PATH/Contents/Info.plist"
 
 # Copy the icon
 if [ -f "Assets/YourBacker.icns" ]; then

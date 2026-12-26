@@ -46,6 +46,10 @@
                     <td class="fw-bold" style="width: 150px;" title="Your registered email address used for login">Email Address</td>
                     <td>@_user?.Email</td>
                 </tr>
+                <tr>
+                    <td class="fw-bold" title="What to name when you report a problem">Version</td>
+                    <td>Website @Tools.VersionInfo.Current, server @(_serverVersion?.ToString() ?? "unknown")</td>
+                </tr>
             </tbody>
         </table>
     </div>
@@ -224,6 +228,7 @@
 
 @code {
     private IdentityUser? _user = null;
+    private Tools.VersionInfo? _serverVersion = null;
     private bool _showAccountDetails = false;
     
     // Password state
@@ -399,6 +404,8 @@
         try
         {
             _user = await HannibalServiceClient.GetUserAsync(-1, CancellationToken.None);
+            StateHasChanged();
+            _serverVersion = await HannibalServiceClient.GetVersionAsync(CancellationToken.None);
         }
         catch (Exception e)
         {

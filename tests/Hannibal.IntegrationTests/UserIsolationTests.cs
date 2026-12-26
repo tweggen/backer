@@ -57,6 +57,14 @@ public class UserIsolationTests : ApiIntegrationTestBase
 
     private static readonly Dictionary<string, Func<World, Task>> _checks = new()
     {
+        ["GET " + V1 + "/version"] = async w =>
+        {
+            // The same for everybody. Only a version and a commit, see VersionInfo.
+            var (status, body) = await w.SendAsync(HttpMethod.Get, V1 + "/version");
+            status.Should().Be(HttpStatusCode.OK);
+            body.Should().MatchRegex("""^\{"version":"(?!1\.0\.0")\d+\.\d+\.\d+","commit":("[0-9a-f]{40}"|null)\}$""");
+        },
+
         ["GET " + V1 + "/storages"] = async w =>
             (await w.IdsAsync(V1 + "/storages")).Should().BeEquivalentTo(w.Bravo.StorageIds),
 

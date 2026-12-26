@@ -234,6 +234,11 @@ app.MapPost("/api/authb/v1/token", async (
     .WithName("Token");
 
 
+app.MapGet("/api/hannibal/v1/version", () => Tools.VersionInfo.Current)
+    .RequireAuthorization()
+    .WithName("GetVersion");
+
+
 app.MapGet("/api/hannibal/v1/users/{id}", async (
         IHannibalService higginsService,
         int id,
@@ -893,6 +898,7 @@ using (var scope = app.Services.CreateScope())
 }
 
 
+app.Logger.LogInformation("Api {Version} starts.", Tools.VersionInfo.Current);
 app.Run();
 
 

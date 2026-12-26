@@ -3,38 +3,30 @@ using System.Reflection;
 namespace Tools;
 
 /// <summary>
-/// Provides version information about the application, embedded at build time.
+/// What this program was built from.
 /// </summary>
-public class VersionInfo
+/// <param name="Version">The number from Directory.Build.props.</param>
+/// <param name="Commit">
+/// Null when the build did not know it. Changes that were not committed do not show.
+/// </param>
+public record VersionInfo(string Version, string? Commit)
 {
-    public string? GitCommitShort { get; set; }
-    public string? GitCommitFull { get; set; }
-    public string? GitBranch { get; set; }
-    public DateTime BuildTime { get; set; }
+    public static VersionInfo Current { get; } = _read();
+
 
     /// <summary>
-    /// Gets version information that was embedded into the assembly at build time
-    /// via AssemblyMetadata attributes (see Directory.Build.props).
+    /// .NET writes "version+commit" into a program that was built in a git folder. The
+    /// server is built in a container without one. Coolify, which does that, tells the
+    /// running container the commit.
     /// </summary>
-    public static VersionInfo GetCurrent()
+    private static VersionInfo _read()
     {
-        var assembly = Assembly.GetEntryAssembly() ?? Assembly.GetExecutingAssembly();
-        var metadata = assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
-            .ToDictionary(a => a.Key, a => a.Value);
-
-        var info = new VersionInfo
-        {
-            GitCommitShort = metadata.GetValueOrDefault("GitCommitShort"),
-            GitCommitFull = metadata.GetValueOrDefault("GitCommitFull"),
-            GitBranch = metadata.GetValueOrDefault("GitBranch"),
-        };
-
-        if (metadata.TryGetValue("BuildTimestamp", out var ts) &&
-            DateTime.TryParse(ts, null, System.Globalization.DateTimeStyles.RoundtripKind, out var buildTime))
-        {
-            info.BuildTime = buildTime;
-        }
-
-        return info;
+        var parts = typeof(VersionInfo).Assembly
+            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion.Split('+');
+        var commit = parts.Length > 1 ? parts[1] : Environment.GetEnvironmentVariable("SOURCE_COMMIT");
+        return new VersionInfo(parts[0], string.IsNullOrWhiteSpace(commit) ? null : commit);
     }
+
+
+    public override string ToString() => $"{Version} ({(Commit == null ? "commit unknown" : Commit[..Math.Min(8, Commit.Length)])})";
 }

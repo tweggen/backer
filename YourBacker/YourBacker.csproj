@@ -17,8 +17,8 @@
         <CFBundleName>YourBacker</CFBundleName>
         <CFBundleDisplayName>YourBacker</CFBundleDisplayName>
         <CFBundleIdentifier>com.backer.yourbacker</CFBundleIdentifier>
-        <CFBundleVersion>1.0.0</CFBundleVersion>
-        <CFBundleShortVersionString>1.0</CFBundleShortVersionString>
+        <CFBundleVersion>$(Version)</CFBundleVersion>
+        <CFBundleShortVersionString>$(Version)</CFBundleShortVersionString>
         <NSHighResolutionCapable>True</NSHighResolutionCapable>
     </PropertyGroup>
 

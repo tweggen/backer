@@ -11,8 +11,8 @@ hosted agent, full loop) is documented in `docs/roadmap/planned/plan-e2e-test-ha
 | `tests/WorkerRClone.Tests` | 53 + 1 opt-in | nothing — pure unit (the opt-in one needs a live OneDrive account) |
 | `tests/Tools.Tests` | 9 | nothing — pure unit |
 | `tests/WorkerGit.Tests` | 30 | nothing — pure unit (1 fails and 1 skips on Linux, see below) |
-| `tests/Hannibal.IntegrationTests` | 263 | a local PostgreSQL (skips cleanly without one) |
-| `tests/BackerAgent.IntegrationTests` | 60 | nothing — hosts the agent against an rclone stub, in-process or as a program of its own (3 fail on Linux, see below) |
+| `tests/Hannibal.IntegrationTests` | 264 | a local PostgreSQL (skips cleanly without one) |
+| `tests/BackerAgent.IntegrationTests` | 61 | nothing — hosts the agent against an rclone stub, in-process or as a program of its own (3 fail on Linux, see below) |
 | `tests/Backer.E2ETests` | 12 | a local PostgreSQL (skips cleanly without one; 1 fails on Linux, see below) |
 
 ```bash
@@ -168,11 +168,6 @@ July 2026 outage, when an expired Azure client secret failed silently.
 - No CI. There is no `.github/` directory at all. Note that `BackerControl` is
   `net10.0-windows`, so a Linux runner cannot build `Backer.sln` as a whole and
   would need a filtered project list.
-- `Directory.Build.props` does not exist, in the repository or out of it. The
-  `AssemblyMetadata` attributes `Tools/VersionInfo.cs` reads are therefore
-  injected by nothing in any build, so `GET /version` reports a null commit, a
-  null branch and `BuildTime` `0001-01-01` on every machine — not only in a
-  fresh clone.
 - The Blazor frontend (`Poe`) and the Avalonia desktop app (`YourBacker`) have
   no tests.
 - `external/OAuth2.Tests` (the submodule's own NUnit suite) is not part of

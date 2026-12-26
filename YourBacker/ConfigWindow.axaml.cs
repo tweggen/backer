@@ -45,6 +45,27 @@ public partial class ConfigWindow : Window
             PasswordBox.Text = "";
             AutostartCheckBox.IsChecked = false;
         }
+
+        await ShowVersionsAsync();
+    }
+
+    private async Task ShowVersionsAsync()
+    {
+        // Also what an agent before 1.3.0 leads to: it answers in another form.
+        var agent = "version unknown";
+        try
+        {
+            if (await _http.GetFromJsonAsync<Tools.VersionInfo>("/version") is { Version: not null } version)
+            {
+                agent = version.ToString();
+            }
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"Error loading the agent's version: {ex.Message}");
+        }
+
+        VersionText.Text = $"YourBacker {Tools.VersionInfo.Current}\nAgent {agent}";
     }
 
     private void SetAccountWithPassword(string? account)

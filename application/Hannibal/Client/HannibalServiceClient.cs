@@ -114,6 +114,13 @@ public partial class HannibalServiceClient : IHannibalServiceClient
     }
     
 
+    public async Task<Tools.VersionInfo?> GetVersionAsync(CancellationToken cancellationToken)
+    {
+        await SetAuthorizationHeader();
+        return await _httpClient.GetFromJsonAsync<Tools.VersionInfo>("/api/hannibal/v1/version", cancellationToken);
+    }
+
+
     public async Task<IdentityUser?> GetUserAsync(int id, CancellationToken cancellationToken)
     {
         await SetAuthorizationHeader();

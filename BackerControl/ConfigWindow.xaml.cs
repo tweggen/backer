@@ -34,13 +34,7 @@ public partial class ConfigWindow : Window
             try
             {
                 var version = await http.GetFromJsonAsync<VersionInfo>("/version");
-                if (version != null)
-                {
-                    var versionText = $"{version.GitCommitShort}";
-                    if (!string.IsNullOrEmpty(version.GitBranch))
-                        versionText += $" ({version.GitBranch})";
-                    VersionTextBlock.Text = versionText;
-                }
+                VersionTextBlock.Text = version?.ToString();
             }
             catch
             {
