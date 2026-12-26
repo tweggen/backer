@@ -98,6 +98,11 @@ public class UserIsolationTests : ApiIntegrationTestBase
             await w.SameAsUnknownAsync(
                 HttpMethod.Put, V1 + "/endpoints/{0}", w.Alpha.SourceEndpointId,
                 _endpoint(w.Alpha.UserId, w.Alpha.SourceStorageId));
+
+            // Bravo's own endpoint cannot move while a job uses it, whatever the storage.
+            await w.QueryAsync(context => context.Jobs
+                .Where(j => j.UserId == w.Bravo.UserId && j.State == Job.JobState.Executing)
+                .ExecuteUpdateAsync(set => set.SetProperty(j => j.State, Job.JobState.DoneSuccess)));
             await w.SameAsUnknownReferenceAsync(
                 HttpMethod.Put, $"{V1}/endpoints/{w.Bravo.SourceEndpointId}", w.Alpha.SourceStorageId,
                 storageId => _endpoint(w.Bravo.UserId, storageId));

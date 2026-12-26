@@ -460,7 +460,8 @@ removes the rule from `_scheduledRules` before `AreDependenciesSatisfied`
 never stamped and the starvation escape never fires, no matter how long a
 rule is deferred. This corroborates the "layer 1 is not a dependency
 mechanism" diagnosis of a draft plan on job dependency ordering that was never
-committed; the fix is tracked in BAK-81, not in this gate. Suite: **296 passed, 1 skipped**.
+committed; the fix was tracked in BAK-81. (Replaced on 2026-12-26 by a limit of one day for jobs
+that wait, `plan-rule-chains.md` step 1.) Suite: **296 passed, 1 skipped**.
 
 ### Gate 5 — Failure and re-auth paths — **AC5 MET (2026-08-21); the rest open**
 

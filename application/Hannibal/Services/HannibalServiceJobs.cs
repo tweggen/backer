@@ -80,9 +80,13 @@ public partial class HannibalService
 
     internal static string EndpointKey(int storageId, string path)
     {
-        // Normalize: trim, ensure trailing slash for consistent prefix matching
-        var normalized = path.Trim().TrimEnd('/') + "/";
-        return $"{storageId}:{normalized}";
+        /*
+         * People write the same folder as "/data", "data", "data/" or "\data", and the
+         * whole storage as "" or "/". The slash at the end keeps "data" and "data2" apart.
+         */
+        var segments = path.Trim().Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries)
+            .Where(segment => segment != ".");
+        return $"{storageId}:/" + string.Concat(segments.Select(segment => segment + "/"));
     }
 
     private string _endpointKey(Endpoint endpoint) => EndpointKey(endpoint);
@@ -93,9 +97,18 @@ public partial class HannibalService
     /// </summary>
     internal static bool PathsOverlap(string keyA, string keyB)
     {
-        return keyA.StartsWith(keyB) || keyB.StartsWith(keyA);
+        return keyA.StartsWith(keyB, StringComparison.Ordinal) || keyB.StartsWith(keyA, StringComparison.Ordinal);
     }
     
+
+    /**
+     * Whoever decides on the folders in use, or changes them, needs this lock: one
+     * after the other for each user, until the transaction ends.
+     */
+    private async Task _lockFoldersInUseAsync(CancellationToken cancellationToken)
+        => await _context.Database.ExecuteSqlAsync(
+            $"SELECT pg_advisory_xact_lock(hashtext({_currentUser!.Id}))", cancellationToken);
+
 
     /**
      * Acquire the next job to do.
@@ -113,6 +126,14 @@ public partial class HannibalService
         await _obtainUser();
         
         _logger.LogInformation("new job requested by for client with capas {capabilities}", acquireParams.Capabilities);
+
+        /*
+         * All agents of a user ask at the same moment when they hear about a new job.
+         * Each has to see what the one before has taken, or one gets the job that writes
+         * to a folder and the next one that reads it.
+         */
+        await using var transaction = await _context.Database.BeginTransactionAsync(cancellationToken);
+        await _lockFoldersInUseAsync(cancellationToken);
 
         var listPossibleJobs = await _jobsOf(_currentUser!.Id)
             .Where(j => j.State == Job.JobState.Ready && j.Owner == "")
@@ -218,6 +239,8 @@ public partial class HannibalService
             // rather than treating the race as a failure.
         }
 
+        await transaction.CommitAsync(cancellationToken);
+
         if (job != null)
         {
             _logger.LogInformation("owner {owner} acquired job {jobId}.", acquireParams.Owner, job.Id);
@@ -282,13 +305,9 @@ public partial class HannibalService
                 {
                     _logger.LogWarning($"Warning: Endpoint {jobDestinationEndpointKey} is in use for both {destState.ToString()}.");
                 }
-                else
-                {
-                    /*
-                     * That's ok.
-                     */
-                    mapStates[jobDestinationEndpointKey] = EndpointState.AccessState.Writing;
-                }
+
+                // Also if somebody else is reading there: nobody may join while it is written to.
+                mapStates[jobDestinationEndpointKey] = EndpointState.AccessState.Writing;
             }
             else
             {
@@ -367,7 +386,13 @@ public partial class HannibalService
         
         await _obtainUser();
 
+        await using var transaction = await _context.Database.BeginTransactionAsync(cancellationToken);
+        await _lockFoldersInUseAsync(cancellationToken);
+
         /*
+         * Only the owner may report. An agent can repeat a failure when somebody else
+         * already has the job, which would then be handed out once more.
+         *
          * An agent may also return after its job was failed for being silent, for
          * example from a network outage, with the transfer still running. It then
          * keeps the job, unless a later job of the rule has already been taken:
@@ -377,11 +402,27 @@ public partial class HannibalService
             .Include(j => j.FromRule)
             .FirstOrDefaultAsync(
                 j => j.Id == jobStatus.JobId
-                     && (j.State == Job.JobState.Executing
+                     && (j.State == Job.JobState.Executing && j.Owner == jobStatus.Owner
                          || j.State == Job.JobState.DoneFailure && j.Owner != "" && j.Owner == jobStatus.Owner
                          && !_jobsOf(_currentUser.Id).Any(later => later.FromRuleId == j.FromRuleId && later.Id > j.Id
                                                         && later.State != Job.JobState.Ready)),
                 cancellationToken);
+
+        if (job is { State: Job.JobState.DoneFailure } && jobStatus.State == Job.JobState.Executing)
+        {
+            /*
+             * Meanwhile another job may have got the folders. Two would then work on
+             * them, so this transfer has to stop: the agent does that when it gets -1.
+             */
+            var mapStates = await _gatherEndpointAccess(_currentUser.Id);
+            if (!_mayUseSourceEndpoint(job.SourceEndpoint, mapStates)
+                || !_mayUseDestinationEndpoint(job.DestinationEndpoint, mapStates))
+            {
+                _logger.LogWarning("job {jobId} cannot continue, its folders are in use by now", jobStatus.JobId);
+                job = null;
+            }
+        }
+
         if (job != null)
         {
             ruleId = job.FromRule?.Id;
@@ -423,6 +464,8 @@ public partial class HannibalService
                         // TXWTODO: Include something like number of retries? To not jam the pipeline with an erranous job?
                         job.State = Job.JobState.Ready;
                         job.Owner = "";
+                        // To the end of the queue, or the others would never get their turn.
+                        job.StartFrom = DateTime.UtcNow;
                     }
                     hasFinished = true;
                     finalState = Job.JobState.DoneFailure;
@@ -454,6 +497,7 @@ public partial class HannibalService
             }
             
             await _context.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
 
             await _hannibalHub.NotifyUserAsync(
                 job.UserId, "JobUpdated", job.Id, job.State.ToString());
@@ -462,7 +506,7 @@ public partial class HannibalService
         }
         else
         {
-            _logger.LogInformation("job {jobId} not found", jobStatus.JobId);
+            _logger.LogInformation("job {jobId} is not one that {owner} works on", jobStatus.JobId, jobStatus.Owner);
             
             /*
              * We consider it to be non-fatal to receive status reports for non-existing jobs.

@@ -288,6 +288,8 @@ public partial class HannibalService
 
         try
         {
+            await _lockFoldersInUseAsync(cancellationToken);
+
             // If ReplaceAll, delete everything first
             if (strategy == MergeStrategy.ReplaceAll)
             {
@@ -469,6 +471,15 @@ public partial class HannibalService
 
                 if (strategy == MergeStrategy.SkipExisting)
                 {
+                    result.EndpointsSkipped++;
+                    continue;
+                }
+
+                // See UpdateEndpointAsync.
+                if ((existing.StorageId != storageId || existing.Path != exp.Path)
+                    && await _isEndpointInUseAsync(existing.Id, cancellationToken))
+                {
+                    result.Warnings.Add($"Endpoint '{exp.Name}' is in use by a running job - skipped");
                     result.EndpointsSkipped++;
                     continue;
                 }

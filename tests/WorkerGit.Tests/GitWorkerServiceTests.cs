@@ -81,7 +81,9 @@ public sealed class GitWorkerServiceTests : IDisposable
             await _waitUntilAsync(
                 () => hannibal.ReceivedCalls().Any(c =>
                     c.GetMethodInfo().Name == nameof(IHannibalServiceClient.AcquireNextJobAsync)
-                    && ((AcquireParams)c.GetArguments()[0]!).Capabilities == "git"),
+                    && c.GetArguments()[0] is AcquireParams { Capabilities: "git" } asked
+                    // A number counted per process would be the same on every computer.
+                    && System.Text.RegularExpressions.Regex.IsMatch(asked.Owner, "^worker-git-[0-9a-f]{32}$")),
                 "no git-capability acquisition call ever arrived");
 
             service._probeResult.IsAvailable.Should().BeTrue();

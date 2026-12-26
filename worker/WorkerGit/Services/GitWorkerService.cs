@@ -59,9 +59,6 @@ public sealed class GitWorkerService : BackgroundService
      */
     private const int _maxConcurrentJobs = 2;
 
-    private static readonly object _classLock = new();
-    private static int _nextId;
-
     private readonly object _lo = new();
     private readonly Dictionary<int, _RunningGitJob> _runningJobs = new();
 
@@ -97,10 +94,8 @@ public sealed class GitWorkerService : BackgroundService
         IServiceScopeFactory serviceScopeFactory,
         INetworkIdentifier networkIdentifier)
     {
-        lock (_classLock)
-        {
-            _ownerId = $"worker-git-{_nextId++}";
-        }
+        // Unique among all computers: by this name the server knows whose job it is.
+        _ownerId = $"worker-git-{Guid.NewGuid():N}";
 
         _logger = logger;
         _options = options;

@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using FluentAssertions;
 using Hannibal.Client;
+using Hannibal.Models;
 using NSubstitute;
 using WorkerRClone.Models;
 using TestSupport.Agent;
@@ -91,9 +92,17 @@ public class AgentHostTests
         using var factory = await AgentHostFactory.CreateAsync();
         await factory.StartAgentAsync();
 
+        // Not the git worker, which asks as well where git is installed.
+        AcquireParams? asked = null;
         await WaitUntilAsync(
-            () => AcquireCallCount(factory) >= 1,
+            () => (asked = factory.Hannibal.ReceivedCalls()
+                .Where(call => call.GetMethodInfo().Name == nameof(IHannibalServiceClient.AcquireNextJobAsync))
+                .Select(call => (AcquireParams)call.GetArguments()[0]!)
+                .FirstOrDefault(p => p.Capabilities.StartsWith("rclone"))) != null,
             "the agent never called AcquireNextJobAsync after reaching Running");
+
+        // A number counted per process would be the same on every computer.
+        asked!.Owner.Should().MatchRegex("^worker-rclone-[0-9a-f]{32}$");
     }
 
     [Fact]

@@ -30,9 +30,6 @@ public class RCloneService : BackgroundService
     internal bool _wasUserStop = false;
     private bool _restartAfterReauth = false;
     
-    private static object _classLock = new();
-    private static int _nextId;
-
     private object _lo = new();
     
     private string _ownerId;
@@ -110,10 +107,8 @@ public class RCloneService : BackgroundService
         ConfigHelper<RCloneServiceOptions> configHelper,
         INetworkIdentifier networkIdentifier)
     {
-        lock (_classLock)
-        {
-            _ownerId = $"worker-rclone-{_nextId++}";
-        }
+        // Unique among all computers: by this name the server knows whose job it is.
+        _ownerId = $"worker-rclone-{Guid.NewGuid():N}";
         
         _logger = logger;
         _logger.LogInformation($"RCloneService: Starting {_ownerId}.");

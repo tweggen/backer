@@ -145,8 +145,11 @@ public class ConcurrencySafetyTests : ApiIntegrationTestBase
     /// "who already has this endpoint" to the *caller's own* Executing jobs,
     /// so this is the combination the guard is actually built to catch.
     /// </summary>
-    [SkippableFact]
-    public async Task AC2a_writer_blocks_nested_writer_until_reported_done()
+    [SkippableTheory]
+    [InlineData("/a", "/a/b")]
+    [InlineData("a", "/a/b")]
+    [InlineData("", "a\\b")]
+    public async Task AC2a_writer_blocks_nested_writer_until_reported_done(string writtenPath, string nestedPath)
     {
         await ArrangeAsync();
         var email = UniqueEmail("paths-overlap-write");
@@ -168,7 +171,7 @@ public class ConcurrencySafetyTests : ApiIntegrationTestBase
             var writingJob = _buildJob(
                 userId, "po-writer",
                 sourceTech: "local", sourcePath: "/writer-source",
-                destStorage: destStorage, destPath: "/a",
+                destStorage: destStorage, destPath: writtenPath,
                 state: Job.JobState.Executing, owner: "existing-writer",
                 lastReported: DateTime.UtcNow);
             context.Jobs.Add(writingJob);
@@ -176,7 +179,7 @@ public class ConcurrencySafetyTests : ApiIntegrationTestBase
             var blockedJob = _buildJob(
                 userId, "po-nested",
                 sourceTech: "local", sourcePath: "/nested-source",
-                destStorage: destStorage, destPath: "/a/b",
+                destStorage: destStorage, destPath: nestedPath,
                 state: Job.JobState.Ready, owner: "",
                 lastReported: DateTime.UtcNow);
             context.Jobs.Add(blockedJob);
@@ -188,7 +191,7 @@ public class ConcurrencySafetyTests : ApiIntegrationTestBase
 
         var blockedAttempt = await _acquireAsync(client, "agent-nested");
         blockedAttempt.StatusCode.Should().Be(HttpStatusCode.NotFound,
-            "the nested destination /a/b overlaps the in-progress write to /a");
+            "the nested destination overlaps the write in progress");
 
         await using (var context = Fixture.CreateContext())
         {
@@ -287,6 +290,47 @@ public class ConcurrencySafetyTests : ApiIntegrationTestBase
         var secondJob = await second.Content.ReadFromJsonAsync<Job>();
 
         new[] { firstJob!.Id, secondJob!.Id }.Should().BeEquivalentTo(new[] { job1Id, job2Id });
+
+        await Fixture.ResetAsync();
+    }
+
+    /// <summary>
+    /// Should a folder be read and written at the same time after all, nobody else may
+    /// join, not even to read.
+    /// </summary>
+    [SkippableFact]
+    public async Task A_folder_that_is_read_and_written_is_not_handed_out_for_reading()
+    {
+        await ArrangeAsync();
+        var email = UniqueEmail("read-and-written");
+        using var client = await CreateAuthenticatedClientAsync(email, Password);
+        var userId = await _userIdAsync(email);
+
+        await using (var context = Fixture.CreateContext())
+        {
+            var shared = _buildStorageAndEndpoint(userId, "rw-shared", "/shared", out var sharedEndpoint);
+            context.Storages.Add(shared);
+
+            Job JobBetween(Endpoint source, Endpoint destination, Job.JobState state) => new()
+            {
+                UserId = userId, Tag = "rw", Operation = Rule.RuleOperation.Copy,
+                FromRule = _buildRule(userId, "rw", source, destination),
+                Owner = state == Job.JobState.Executing ? "busy-agent" : "", State = state,
+                StartFrom = DateTime.UtcNow, EndBy = DateTime.UtcNow.AddDays(1), LastReported = DateTime.UtcNow,
+                SourceEndpoint = source, DestinationEndpoint = destination
+            };
+
+            _buildStorageAndEndpoint(userId, "rw-1", "/1", out var first);
+            _buildStorageAndEndpoint(userId, "rw-2", "/2", out var second);
+            _buildStorageAndEndpoint(userId, "rw-3", "/3", out var third);
+            context.Jobs.Add(JobBetween(sharedEndpoint, first, Job.JobState.Executing));
+            await context.SaveChangesAsync();
+            context.Jobs.Add(JobBetween(second, sharedEndpoint, Job.JobState.Executing));
+            context.Jobs.Add(JobBetween(sharedEndpoint, third, Job.JobState.Ready));
+            await context.SaveChangesAsync();
+        }
+
+        (await _acquireAsync(client, "third-agent")).StatusCode.Should().Be(HttpStatusCode.NotFound);
 
         await Fixture.ResetAsync();
     }

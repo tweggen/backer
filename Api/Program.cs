@@ -750,6 +750,10 @@ app.MapPut("/api/hannibal/v1/endpoints/{id}", async (
     {
         return Results.BadRequest(new { error = e.Message });
     }
+    catch (InvalidOperationException e)
+    {
+        return Results.Conflict(new { error = e.Message });
+    }
 })
 .RequireAuthorization()
 .WithName("UpdateEndpoint");

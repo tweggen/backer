@@ -1,6 +1,6 @@
 # Operator page: list and delete accounts
 
-Status: **proposed, waiting for the owner's approval.** Ticket: BAK-95. Written against `origin/main`
+Status: **approved on 2026-12-26, waits for BAK-75 (D4).** Ticket: BAK-95. Written against `origin/main`
 at `a897da5`.
 
 ## Goal
@@ -33,9 +33,11 @@ Nobody else can use it or see it in Poe. That it exists is no secret, because th
   the address directly without being the operator sees "Page not found". Before deleting, the operator
   types the email address of the account. "Delete Account" on the Account page also names the account.
 
-## Decisions for the owner
+## Decided by the owner on 2026-12-26
 
-| | Question | Recommendation |
+All as recommended.
+
+| | Question | Decision |
 |---|---|---|
 | D1 | One operator or several? | One. A list can be added when it is needed |
 | D2 | Can the operator delete the own account here? | No, only on the Account page. The route answers 409 |

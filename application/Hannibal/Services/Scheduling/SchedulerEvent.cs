@@ -39,14 +39,6 @@ public enum RuleChangeType
 }
 
 /// <summary>
-/// Event fired when an endpoint is updated
-/// </summary>
-public class EndpointUpdatedEvent : SchedulerEvent
-{
-    public int EndpointId { get; set; }
-}
-
-/// <summary>
 /// Event fired to manually trigger rule execution
 /// </summary>
 public class ManualTriggerEvent : SchedulerEvent
