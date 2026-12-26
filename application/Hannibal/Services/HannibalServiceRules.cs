@@ -228,7 +228,7 @@ public partial class HannibalService
 
         await _obtainUser();
 
-        var list = await _rulesOf(_currentUser!.Id).ToListAsync(cancellationToken);
+        var list = await _rulesOf(_currentUser!.Id).OrderBy(r => r.Id).ToListAsync(cancellationToken);
         return list;
     }
 

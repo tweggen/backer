@@ -41,9 +41,9 @@ For this repository specifically:
   stub git process … never started"), and `AC8_LongRunningGitJob_SurvivesThe120sServerTimeout_ViaHeartbeat`
   in `Backer.E2ETests`. Those five are Windows-only by construction, not broken code. Green
   otherwise; all seven suites measured on Linux 2026-12-26 against a local PostgreSQL:
-  `Hannibal.Tests` 169 of 171, `WorkerRClone.Tests` 53 of 54 (the opt-in OneDrive check skips),
-  `Tools.Tests` 9 of 9, `WorkerGit.Tests` 28 of 30 (one skips), `Hannibal.IntegrationTests` 211
-  of 211, `BackerAgent.IntegrationTests` 57 of 60, `Backer.E2ETests` 11 of 12. `Hannibal.IntegrationTests`
+  `Hannibal.Tests` 174 of 176, `WorkerRClone.Tests` 53 of 54 (the opt-in OneDrive check skips),
+  `Tools.Tests` 9 of 9, `WorkerGit.Tests` 28 of 30 (one skips), `Hannibal.IntegrationTests` 244
+  of 244, `BackerAgent.IntegrationTests` 57 of 60, `Backer.E2ETests` 11 of 12. `Hannibal.IntegrationTests`
   and `Backer.E2ETests` skip cleanly with no PostgreSQL — a fully skipped suite also exits 0, so
   confirm they ran before calling integration coverage green.
 - **No CI.** There is no `.github/`, so nothing checks a PR and `NASSAU-PROCESS.md` §9's CI
@@ -205,6 +205,11 @@ dotnet publish YourBacker\YourBacker.csproj  -c Release -r win-x64
 - **RuleScheduler**: Event-driven scheduler that creates Jobs from Rules. Who writes to a folder comes
   before who reads it: a rule waits for its job while a rule that writes to its source has one or
   waits itself, for one day at most and not at all after "Run now". That is only for the order.
+- **Rule chains** (`RuleChain`, `docs/roadmap/done/plan-rule-chains.md`): when a job ends, the server
+  records on `Rule` what that means for others. `SourceChangedAt`: another rule changed the source, so
+  this one runs 5 minutes later. `IncompleteSince`: its last job did not finish, so a Sync that reads
+  from there is held back without a time limit, because it would delete what is only missing. "Run now"
+  overrides that. Neither applies between rules of the same cycle
 - **What keeps a job from reading a folder that is being written** is `AcquireNextJobAsync`: agents get
   no job whose endpoints are in use, nor can they return to one after a silence (`ReportJobAsync`).
   Whatever decides on the folders in use or moves them takes `_lockFoldersInUseAsync` first.
