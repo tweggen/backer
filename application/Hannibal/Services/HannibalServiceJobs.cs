@@ -444,7 +444,8 @@ public partial class HannibalService
                          * safety guard is a terminal failure for this job -
                          * requeuing it to Ready would have it re-acquired and
                          * re-fail within seconds, forever (the same guard
-                         * trips again immediately). Recorded as DoneFailure
+                         * trips again immediately). So is an rclone run that got
+                         * nowhere (BAK-100). Recorded as DoneFailure
                          * and left there; RuleScheduler reacts to the
                          * JobCompletedEvent published below and schedules the
                          * rule's NEXT job per ScheduleCalculator's
@@ -452,7 +453,7 @@ public partial class HannibalService
                          * which is what actually paces the retry.
                          */
                         _logger.LogInformation(
-                            "job {jobId} is done, terminally failed (guard tripped or paths refused) - not requeued", jobStatus.JobId);
+                            "job {jobId} is done, terminally failed - not requeued", jobStatus.JobId);
                         job.State = Job.JobState.DoneFailure;
                         job.Owner = "";
                     }

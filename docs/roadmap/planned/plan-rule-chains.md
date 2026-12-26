@@ -119,7 +119,12 @@ of them have the same name. Not covered:
 files. Otherwise one unreadable file would keep the rule failing. If it achieved nothing, for example
 because the source folder does not exist, it has failed, and the rule tries again after its
 `MinRetryTime`. Before, such a job came back at once and without end. A job that was interrupted still
-goes back to waiting.
+goes back to waiting, and so does one that could not be started and an ordinary failure of git.
+
+A rule that failed holds up those that read from it like a waiting job does (D5), until it succeeds. *(Found
+in the review: without this, a Sync deleted files when the job before it had been interrupted and its
+repetition did not find the source)* Of a rule that fails again and again, only the last failed job stays in
+the list.
 
 ### Step 3: the chain (server, one migration)
 - [ ] 3.1 The example under "Goal" works from end to end, with a new file reaching the third
@@ -132,7 +137,7 @@ goes back to waiting.
 - [ ] 3.4 D3 holds: a Sync does not delete after a failed upstream job, "Run now" on the upstream rule
       included. It is released by the upstream rule's success, by deleting that rule, by moving one of the
       two to another folder, by "Run now" on the Sync, and by an upstream job that ends with errors. Tested
-      with an ordinary failure, whose job goes back to waiting.
+      with both kinds of failure: a job that goes back to waiting, and one that has failed for good.
 - [ ] 3.5 Poe shows why a rule is due or held back.
 
 ## Not included
