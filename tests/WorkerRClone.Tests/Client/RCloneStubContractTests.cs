@@ -130,26 +130,6 @@ public class RCloneStubContractTests
     }
 
     [Fact]
-    public async Task JobList_SeparatesRunningFromFinished()
-    {
-        await using var stub = await RCloneStub.StartAsync();
-        var client = new RCloneClient(stub.CreateClient());
-
-        stub.Script.EnqueueStall();
-        var stalled = await client.CopyAsync("src:/a", "dst:/a", CancellationToken.None);
-
-        var finished = await client.CopyAsync("src:/b", "dst:/b", CancellationToken.None);
-        await client.GetJobStatusAsync(finished.jobid, CancellationToken.None);
-
-        var list = await client.GetJobListAsync(CancellationToken.None);
-
-        list.executeId.Should().NotBeNullOrEmpty();
-        list.running_ids.Should().Contain(stalled.jobid);
-        list.finished_ids.Should().Contain(finished.jobid);
-        list.jobsids.Should().Contain(new[] { stalled.jobid, finished.jobid });
-    }
-
-    [Fact]
     public async Task Stats_ReturnWhatTheTestScripted()
     {
         await using var stub = await RCloneStub.StartAsync();
@@ -333,7 +313,12 @@ public class RCloneStubContractTests
         await client.StopJobAsync(started.jobid, CancellationToken.None);
 
         var status = await client.GetJobStatusAsync(started.jobid, CancellationToken.None);
-        status.finished.Should().BeTrue();
+        status.finished.Should().BeFalse("the real rclone needs a moment, too");
+        while (!status.finished)
+        {
+            status = await client.GetJobStatusAsync(started.jobid, CancellationToken.None);
+        }
+
         status.success.Should().BeFalse();
         status.error.Should().Be("context canceled");
     }

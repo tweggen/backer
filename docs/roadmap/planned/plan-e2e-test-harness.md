@@ -128,9 +128,9 @@ Each layer is usable without the ones above it.
 
 A small ASP.NET Core host implementing the subset of rclone's RC API that
 `RCloneClient` actually calls — verified by reading every method of
-`worker/WorkerRClone/Client/RCloneClient.cs`, which is exactly eleven paths:
+`worker/WorkerRClone/Client/RCloneClient.cs`, which is exactly ten paths:
 `config/listremotes`, `config/create`, `config/paths`, `sync/copy`,
-`sync/sync`, `rc/noop`, `job/status`, `job/stop`, `job/list`, `core/stats`,
+`sync/sync`, `rc/noop`, `job/status`, `job/stop`, `core/stats`,
 `core/quit`. It accepts the hardcoded `who:how` basic auth
 (`RCloneService.cs:1036-1039`).
 
@@ -156,12 +156,9 @@ covered in Gate 2 (which owns process start) rather than here.
 
 **Fidelity is asserted, not verified.** The stub's payloads are shaped to what
 `RCloneClient` reads. That makes it a valid double, but does not prove the
-field names match a real rclone — most sharply for `job/list`, where
-`JobListResult` (`worker/WorkerRClone/Client/Models/JobListResult.cs`) declares
-`jobsids`, `running_ids` and `finished_ids` and the production stop path reads
-`running_ids` (`RCloneService.cs:1390-1394`). The stub emits those spellings
-without having confirmed them against rclone, and emits only one spelling each
-so the open question stays visible. Closing it needs an opt-in test against a
+field names match a real rclone. `job/list` was the proof: agent and stub both
+read `running_ids`, which rclone 1.69.0 does not send, so "Stop" stopped
+nothing (BAK-108). The agent no longer calls it. Closing the gap needs an opt-in test against a
 real rclone binary, in the style of the existing live OneDrive check — added
 as a follow-up in Gate 10, not silently assumed here.
 
@@ -257,7 +254,7 @@ than a new test project, because that project already references
 `WorkerRClone`.
 
 **Acceptance**
-1. The stub answers all eleven paths `RCloneClient` calls, and rejects
+1. The stub answers all ten paths `RCloneClient` calls, and rejects
    requests without the `who:how` basic auth. ✔
 2. Unit tests drive the **real** `RCloneClient`
    (`worker/WorkerRClone/Client/RCloneClient.cs`) against the stub and get
@@ -606,10 +603,7 @@ stack.
 6. **The stub's fidelity to real rclone is closed out.** An opt-in test,
    guarded by an environment variable and skipping cleanly like the existing
    live OneDrive check, drives `RCloneClient` against a real rclone binary and
-   asserts the same responses the stub produces — in particular which of
-   `jobids` / `jobsids` / `running_ids` / `finished_ids` `job/list` really
-   returns, since `RCloneService.cs:1390-1394` stops jobs based on
-   `running_ids`. Until this runs, every stub payload is asserted, not
+   asserts the same responses the stub produces. Until this runs, every stub payload is asserted, not
    verified.
 
 ## Sequencing against the git work

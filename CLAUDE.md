@@ -41,9 +41,9 @@ For this repository specifically:
   stub git process … never started"), and `AC8_LongRunningGitJob_SurvivesThe120sServerTimeout_ViaHeartbeat`
   in `Backer.E2ETests`. Those five are Windows-only by construction, not broken code. Green
   otherwise; all seven suites measured on Linux 2026-12-26 against a local PostgreSQL:
-  `Hannibal.Tests` 174 of 176, `WorkerRClone.Tests` 53 of 54 (the opt-in OneDrive check skips),
+  `Hannibal.Tests` 177 of 179, `WorkerRClone.Tests` 52 of 53 (the opt-in OneDrive check skips),
   `Tools.Tests` 9 of 9, `WorkerGit.Tests` 28 of 30 (one skips), `Hannibal.IntegrationTests` 264
-  of 264, `BackerAgent.IntegrationTests` 58 of 61, `Backer.E2ETests` 11 of 12. `Hannibal.IntegrationTests`
+  of 264, `BackerAgent.IntegrationTests` 76 of 79, `Backer.E2ETests` 11 of 12. `Hannibal.IntegrationTests`
   and `Backer.E2ETests` skip cleanly with no PostgreSQL — a fully skipped suite also exits 0, so
   confirm they ran before calling integration coverage green.
 - **No CI.** There is no `.github/`, so nothing checks a PR and `NASSAU-PROCESS.md` §9's CI
@@ -217,6 +217,9 @@ dotnet publish YourBacker\YourBacker.csproj  -c Release -r win-x64
   no job whose endpoints are in use, nor can they return to one after a silence (`ReportJobAsync`).
   Whatever decides on the folders in use or moves them takes `_lockFoldersInUseAsync` first.
   `HannibalService.EndpointKey` decides whether two endpoints overlap
+- **An agent ends a transfer before it reports that** (`RCloneService._endJobsAsync`), because with the
+  report the server may give the folders to somebody else. It also ends one that it cannot report, just
+  before the server gives the job up (`JobReporting`)
 
 ## Authentication
 

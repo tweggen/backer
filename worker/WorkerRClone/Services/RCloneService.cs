@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Net;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
@@ -47,7 +48,17 @@ public class RCloneService : BackgroundService
     internal Process? _processRClone;
     internal HttpClient? _rcloneHttpClient;
 
+    // Whoever removes a job from here before it has finished stops it and reports its end.
     private SortedDictionary<int, RunningJobInfo> _runningJobs = new();
+
+    // internal so a test does not have to wait that long.
+    internal TimeSpan _maxSilence = JobReporting.AgentGivesUpAfter;
+    internal TimeSpan _checkInterval = TimeSpan.FromSeconds(5);
+
+    private readonly SilenceWatch _silenceWatch = new();
+
+    // How long to wait until rclone has really ended a transfer.
+    private static readonly TimeSpan _stopTimeout = TimeSpan.FromSeconds(5);
 
     // Stderr error lines parsed from rclone output (includes file paths)
     private readonly object _stderrErrorsLock = new();
@@ -137,7 +148,10 @@ public class RCloneService : BackgroundService
             }
             else
             {
-                _logger.LogError($"RCloneService: Options changed while not in WaitConfig state (but {_state.State}. This is not supported. Ignoring.");
+                // AgentLogin reads the password by itself.
+                _logger.LogWarning(
+                    "RCloneService: Options changed in state {state}. A new password applies from now on, everything else after a restart.",
+                    _state.State);
             }
         });
         
@@ -282,7 +296,7 @@ public class RCloneService : BackgroundService
 
                     break;
             }
-            await Task.Delay(5_000, cancellationToken);
+            await Task.Delay(_checkInterval, cancellationToken);
         }
         _logger.LogInformation("RCloneService: Exiting ExecuteAsync.");
     }
@@ -319,11 +333,6 @@ public class RCloneService : BackgroundService
         }
 
         SortedDictionary<int, RunningJobInfo> mapJobs;
-        /*
-         * We need to create a list of jobs we already reported back to the caller
-         * but that still are in rclone's queue.
-         */
-        List<int> listDoneJobs = new();
         lock (_lo)
         {
             mapJobs = new SortedDictionary<int, RunningJobInfo>(_runningJobs);
@@ -342,81 +351,78 @@ public class RCloneService : BackgroundService
             _logger.LogDebug($"RCloneService: Unable to get job stats: {ex.Message}");
         }
 
-        foreach (var kvp in mapJobs)
+        // First all results, as rclone soon forgets them. The server may not answer below.
+        var known = new List<RunningJobInfo>();
+        foreach (var runningJobInfo in mapJobs.Values)
         {
-            int rcloneJobId = kvp.Key;
-            RunningJobInfo runningJobInfo = kvp.Value;
-            Job job = runningJobInfo.Job;
-            int jobId = job.Id;
-
-            /*
-             * We need to wrap this into try/catch in case the job has ceased to
-             * exist.
-             */
             try
             {
-                var jobStatus = await rcloneClient.GetJobStatusAsync(rcloneJobId, cancellationToken);
-                if (jobStatus.finished)
+                if (runningJobInfo.FinalStatus == null)
                 {
-                    var stats = await _tryGetStatsOfJobAsync(rcloneClient, rcloneJobId, cancellationToken);
-                    // Better one run too many of the rules that build on this one than one too few.
-                    bool hasChanges = stats?.HasChanges ?? true;
-
-                    if (jobStatus.success)
+                    var jobStatus = await rcloneClient.GetJobStatusAsync(runningJobInfo.RCloneJobId, cancellationToken);
+                    if (jobStatus.finished)
                     {
-                        _logger.LogInformation(
-                            "job success {jobId} from {sourceEndpoint} to {destEndpoint} : {jobStatus}.",
-                            jobId, job.SourceEndpoint, job.DestinationEndpoint, jobStatus);
-
-                        /*
-                         * Report back the job success.
-                         */
-                        using var scope = _serviceScopeFactory.CreateScope();
-                        var hannibalService = scope.ServiceProvider.GetRequiredService<IHannibalServiceClient>();
-                        var reportRes = await hannibalService.ReportJobAsync(new()
-                            {
-                                JobId = jobId, State = Job.JobState.DoneSuccess, Owner = _ownerId,
-                                Changed = hasChanges
-                            },
-                            cancellationToken);
-                        listDoneJobs.Add(rcloneJobId);
-
-                        // Reset token refresh restart count after successful job completion
-                        _tokenRefreshRestartCount = 0;
+                        await _setFinalStatusAsync(rcloneClient, runningJobInfo, jobStatus, cancellationToken);
                     }
                     else
                     {
-                        _logger.LogWarning(
-                            "Unable to perform job {jobId} from {sourceEndpoint} to {destEndpoint} : {error}.",
-                            jobId, job.SourceEndpoint.Path, job.DestinationEndpoint.Path, jobStatus.error);
+                        _logger.LogInformation($"Job Status for {runningJobInfo.Job.Id} is {jobStatus}.");
+                    }
+                }
 
-                        /*
-                         * Report back the error.
-                         * A job that got as far as comparing files is done, with errors.
-                         * Otherwise a single file that cannot be read would keep the rule
-                         * failing. The others failed as a whole, for example because the
-                         * source does not exist. Terminal, because an immediate repetition
-                         * would fail again: the rule waits for its MinRetryTime.
-                         */
-                        bool hasFailed = stats is not { HasChanges: true } and not { checks: > 0 };
+                known.Add(runningJobInfo);
+            }
+            catch (HttpRequestException)
+            {
+                _logger.LogDebug("RCloneService: Unable to check jobs - rclone not available");
+                break;
+            }
+            catch (TaskCanceledException ex) when (ex.CancellationToken != cancellationToken)
+            {
+                _logger.LogDebug("RCloneService: Unable to check jobs - rclone does not answer");
+                break;
+            }
+            catch (Exception)
+            {
+                // Job-specific error (e.g., job ceased to exist) - continue to next job
+            }
+        }
 
-                        using var scope = _serviceScopeFactory.CreateScope();
-                        var hannibalService = scope.ServiceProvider.GetRequiredService<IHannibalServiceClient>();
-                        var reportRes = await hannibalService.ReportJobAsync(new()
-                            {
-                                JobId = jobId, Owner = _ownerId,
-                                State = hasFailed ? Job.JobState.DoneFailure : Job.JobState.DoneWithErrors,
-                                Terminal = hasFailed,
-                                Changed = hasChanges
-                            },
-                            cancellationToken);
-                        listDoneJobs.Add(rcloneJobId);
+        foreach (var runningJobInfo in known)
+        {
+            // Each report may take a while.
+            await _endSilentJobsAsync(cancellationToken);
+            lock (_lo)
+            {
+                if (!_isKnown(runningJobInfo))
+                {
+                    // Ended by us in the meantime.
+                    continue;
+                }
+            }
+
+            int jobId = runningJobInfo.Job.Id;
+            try
+            {
+                if (runningJobInfo.FinalStatus != null)
+                {
+                    await _reportAsync(runningJobInfo.FinalStatus, cancellationToken);
+                    lock (_lo)
+                    {
+                        if (_isKnown(runningJobInfo))
+                        {
+                            _runningJobs.Remove(runningJobInfo.RCloneJobId);
+                        }
+                    }
+
+                    if (runningJobInfo.FinalStatus.State == Job.JobState.DoneSuccess)
+                    {
+                        // Reset token refresh restart count after successful job completion
+                        _tokenRefreshRestartCount = 0;
                     }
                 }
                 else
                 {
-                    _logger.LogInformation($"Job Status for {jobId} is {jobStatus}.");
-
                     // Check for stalled OAuth2 job timeout
                     bool shouldTimeout = await _checkOAuth2InactivityTimeoutAsync(
                         runningJobInfo, currentStats, cancellationToken);
@@ -437,68 +443,194 @@ public class RCloneService : BackgroundService
                             "Job {jobId} timed out: OAuth2 endpoint with expired token and no activity for {timeout}.",
                             jobId, _oauth2InactivityTimeout);
 
-                        // Report job as failed due to OAuth2 timeout
-                        using var scope = _serviceScopeFactory.CreateScope();
-                        var hannibalService = scope.ServiceProvider.GetRequiredService<IHannibalServiceClient>();
-                        await hannibalService.ReportJobAsync(new()
-                                { JobId = jobId, State = Job.JobState.DoneFailure, Owner = _ownerId },
-                            cancellationToken);
-                        listDoneJobs.Add(rcloneJobId);
-
-                        // Try to stop the rclone job
-                        try
-                        {
-                            await rcloneClient.StopJobAsync(rcloneJobId, cancellationToken);
-                        }
-                        catch (Exception ex)
-                        {
-                            _logger.LogDebug($"Failed to stop timed-out job {rcloneJobId}: {ex.Message}");
-                        }
+                        await _endJobsAsync(j => j == runningJobInfo, Job.JobState.DoneFailure, cancellationToken);
                     }
                     else
                     {
                         // TXWTODO: Throttle the amount of reportjobasync calls.
-                        using var scope = _serviceScopeFactory.CreateScope();
-                        var hannibalService = scope.ServiceProvider.GetRequiredService<IHannibalServiceClient>();
-                        var reportRes = await hannibalService.ReportJobAsync(new()
-                                { JobId = jobId, State = Job.JobState.Executing, Owner = _ownerId },
+                        var reportedAt = DateTime.UtcNow;
+                        var reportRes = await _reportAsync(
+                            new() { JobId = jobId, State = Job.JobState.Executing, Owner = _ownerId },
                             cancellationToken);
                         if (reportRes.Status == -1)
                         {
                             _logger.LogWarning(
                                 "Job {jobId} is no longer ours, stopping it. Its repetition may already run.",
                                 jobId);
-                            await rcloneClient.StopJobAsync(rcloneJobId, cancellationToken);
-                            listDoneJobs.Add(rcloneJobId);
+                            await _endJobsAsync(j => j == runningJobInfo, null, cancellationToken);
+                        }
+                        else
+                        {
+                            runningJobInfo.LastAcceptedAt = reportedAt;
                         }
                     }
                 }
             }
-            catch (HttpRequestException)
+            catch (HttpRequestException e) when (e.StatusCode is null or HttpStatusCode.Unauthorized)
             {
-                // RClone unavailable - break out, no point trying other jobs
-                _logger.LogDebug("RCloneService: Unable to check jobs - rclone not available");
+                _logger.LogDebug("RCloneService: Unable to report jobs - server not available");
                 break;
             }
             catch (TaskCanceledException ex) when (ex.CancellationToken != cancellationToken)
             {
-                // Timeout or connection failure (not user cancellation)
-                _logger.LogDebug("RCloneService: Unable to check jobs - request timed out");
+                _logger.LogDebug("RCloneService: Unable to report jobs - server does not answer");
                 break;
             }
             catch (Exception)
             {
-                // Job-specific error (e.g., job ceased to exist) - continue to next job
+                // The server may accept the reports of the other jobs.
             }
+        }
+
+        await _endSilentJobsAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// Ends the transfers that the server has not heard of for too long. It cannot be reached or
+    /// refuses our password, and is about to give these jobs to somebody else, who would then write
+    /// to the same folder. A finished transfer does no harm any more, so its result is kept.
+    /// </summary>
+    private Task _endSilentJobsAsync(CancellationToken cancellationToken)
+    {
+        _silenceWatch.Tick(DateTime.UtcNow);
+        return _endJobsAsync(
+            j => j.FinalStatus == null && _silenceWatch.IsTooLong(j.LastAcceptedAt, _maxSilence),
+            Job.JobState.DoneFailure, cancellationToken);
+    }
+
+    /// <summary>
+    /// Whether we have not ended the job in the meantime. Its id alone does not tell: rclone
+    /// counts from 1 again after a restart. To be called with the lock held.
+    /// </summary>
+    private bool _isKnown(RunningJobInfo job)
+        => _runningJobs.TryGetValue(job.RCloneJobId, out var known) && known == job;
+
+    /// <summary>
+    /// Finds out how a job has ended that rclone calls finished.
+    /// </summary>
+    private async Task _setFinalStatusAsync(
+        RCloneClient rcloneClient, RunningJobInfo runningJobInfo, JobStatusResult jobStatus,
+        CancellationToken cancellationToken)
+    {
+        var job = runningJobInfo.Job;
+        var stats = await _tryGetStatsOfJobAsync(rcloneClient, runningJobInfo.RCloneJobId, cancellationToken);
+        var status = new JobStatus
+        {
+            JobId = job.Id, Owner = _ownerId, State = Job.JobState.DoneSuccess,
+            // Better one run too many of the rules that build on this one than one too few.
+            Changed = stats?.HasChanges ?? true
+        };
+
+        if (jobStatus.success)
+        {
+            _logger.LogInformation(
+                "job success {jobId} from {sourceEndpoint} to {destEndpoint} : {jobStatus}.",
+                job.Id, job.SourceEndpoint, job.DestinationEndpoint, jobStatus);
+        }
+        else
+        {
+            _logger.LogWarning(
+                "Unable to perform job {jobId} from {sourceEndpoint} to {destEndpoint} : {error}.",
+                job.Id, job.SourceEndpoint.Path, job.DestinationEndpoint.Path, jobStatus.error);
+
+            /*
+             * A job that got as far as comparing files is done, with errors.
+             * Otherwise a single file that cannot be read would keep the rule
+             * failing. The others failed as a whole, for example because the
+             * source does not exist. Terminal, because an immediate repetition
+             * would fail again: the rule waits for its MinRetryTime.
+             */
+            status.Terminal = stats is not { HasChanges: true } and not { checks: > 0 };
+            status.State = status.Terminal ? Job.JobState.DoneFailure : Job.JobState.DoneWithErrors;
         }
 
         lock (_lo)
         {
-            foreach (int deadRcloneJobId in listDoneJobs)
+            if (_isKnown(runningJobInfo))
             {
-                _runningJobs.Remove(deadRcloneJobId);
+                runningJobInfo.FinalStatus = status;
+            }
+            // Otherwise it was ended by us, which has nothing to do with how far it got.
+        }
+    }
+
+    /// <summary>
+    /// Ends jobs before they are finished: first the transfer, then the report, because
+    /// with that the server may give the folders to somebody else. If one has finished
+    /// already, its result is reported.
+    /// </summary>
+    /// <param name="state">What to report. Null if the job is not ours any more.</param>
+    private async Task _endJobsAsync(
+        Func<RunningJobInfo, bool> which, Job.JobState? state, CancellationToken cancellationToken)
+    {
+        List<RunningJobInfo> jobs;
+        lock (_lo)
+        {
+            jobs = _runningJobs.Values.Where(which).ToList();
+            jobs.ForEach(j => _runningJobs.Remove(j.RCloneJobId));
+        }
+
+        await Task.WhenAll(jobs.Select(j => _endJobAsync(j, state, cancellationToken)));
+    }
+
+    private async Task _endJobAsync(
+        RunningJobInfo runningJob, Job.JobState? state, CancellationToken cancellationToken)
+    {
+        int jobId = runningJob.Job.Id;
+        var status = runningJob.FinalStatus
+                     ?? new JobStatus { JobId = jobId, State = state ?? default, Owner = _ownerId };
+        _logger.LogInformation("RCloneService: Ending job {jobId}, to be reported as {state}.",
+            jobId, state == null ? null : status.State);
+
+        try
+        {
+            if (_rcloneHttpClient != null && runningJob.FinalStatus == null)
+            {
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                timeout.CancelAfter(_stopTimeout);
+                var rcloneClient = new RCloneClient(_rcloneHttpClient);
+                await rcloneClient.StopJobAsync(runningJob.RCloneJobId, timeout.Token);
+                while (!(await rcloneClient.GetJobStatusAsync(runningJob.RCloneJobId, timeout.Token)).finished)
+                {
+                    await Task.Delay(100, timeout.Token);
+                }
             }
         }
+        catch (OperationCanceledException)
+        {
+            // It may still be writing. The server frees the folders after some time without a report.
+            _logger.LogWarning("rclone did not end the transfer of job {jobId} in time.", jobId);
+            return;
+        }
+        catch (Exception e)
+        {
+            // Without rclone, or if it does not know the job, there is no transfer.
+            _logger.LogWarning("Unable to stop the transfer of job {jobId}: {message}", jobId, e.Message);
+        }
+
+        if (state == null)
+        {
+            return;
+        }
+
+        try
+        {
+            await _reportAsync(status, cancellationToken);
+        }
+        catch (Exception e)
+        {
+            _logger.LogWarning("Unable to report job {jobId} as {state}: {message}", jobId, status.State, e.Message);
+        }
+    }
+
+    private async Task<Hannibal.Models.Result> _reportAsync(JobStatus status, CancellationToken cancellationToken)
+    {
+        // While one report hangs, no other transfer is looked after.
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(JobReporting.ReportTimeout);
+        using var scope = _serviceScopeFactory.CreateScope();
+        return await scope.ServiceProvider.GetRequiredService<IHannibalServiceClient>()
+            .ReportJobAsync(status, timeout.Token);
     }
 
     /// <summary>
@@ -678,40 +810,8 @@ public class RCloneService : BackgroundService
             return false;
         }
 
-        // Token refresh succeeded — report ALL running jobs as DoneFailure before restart
-        _logger.LogInformation("Token refresh succeeded, reporting all running jobs and triggering restart");
-
-        SortedDictionary<int, RunningJobInfo> snapshot;
-        lock (_lo)
-        {
-            snapshot = new SortedDictionary<int, RunningJobInfo>(_runningJobs);
-        }
-
-        try
-        {
-            using var scope = _serviceScopeFactory.CreateScope();
-            var hannibalService = scope.ServiceProvider.GetRequiredService<IHannibalServiceClient>();
-            foreach (var kvp in snapshot)
-            {
-                try
-                {
-                    await hannibalService.ReportJobAsync(new()
-                        { JobId = kvp.Value.Job.Id, State = Job.JobState.DoneFailure, Owner = _ownerId },
-                        cancellationToken);
-                    _logger.LogInformation("Reported job {jobId} as DoneFailure for token refresh restart",
-                        kvp.Value.Job.Id);
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogWarning("Failed to report job {jobId} during token refresh restart: {error}",
-                        kvp.Value.Job.Id, ex.Message);
-                }
-            }
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning("Failed to create scope for reporting jobs during token refresh: {error}", ex.Message);
-        }
+        _logger.LogInformation("Token refresh succeeded, ending all running jobs and triggering restart");
+        await _endJobsAsync(_ => true, Job.JobState.DoneFailure, cancellationToken);
 
         // Update rate-limit fields
         _lastTokenRefreshRestart = DateTime.UtcNow;
@@ -849,10 +949,18 @@ public class RCloneService : BackgroundService
                 {
                     Job = job,
                     RCloneJobId = asyncResult.jobid,
+                    LastAcceptedAt = js.AcquiredAt,
                     SourceIsOAuth2 = sourceIsOAuth2,
                     DestinationIsOAuth2 = destIsOAuth2
                 };
             }
+
+            if (_state.State != RCloneServiceState.ServiceState.Running)
+            {
+                // Somebody pressed "Stop" while the job was being started.
+                await _endJobsAsync(j => j.Job == job, Job.JobState.DoneFailure, cancellationToken);
+            }
+
             return asyncResult;
         }
         catch (Exception e)
@@ -863,7 +971,7 @@ public class RCloneService : BackgroundService
     }
 
 
-    private JobState _createJobState(Job job)
+    private JobState _createJobState(Job job, DateTime acquiredAt)
     {
         if (null == _rcloneHttpClient)
         {
@@ -876,6 +984,7 @@ public class RCloneService : BackgroundService
         JobState js = new()
         {
             Job = job,
+            AcquiredAt = acquiredAt,
             HttpClient = httpClient,
             RCloneClient = rCloneClient 
         };
@@ -926,6 +1035,7 @@ public class RCloneService : BackgroundService
              * Then get the next job.
              */
             Job? job;
+            var acquiredAt = DateTime.UtcNow;
             {
                 using var scope = _serviceScopeFactory.CreateScope();
                 var hannibalService = scope.ServiceProvider.GetRequiredService<IHannibalServiceClient>();
@@ -946,7 +1056,7 @@ public class RCloneService : BackgroundService
                 return;
             }
 
-            JobState jobState = _createJobState(job);
+            JobState jobState = _createJobState(job, acquiredAt);
 
             /*
              * Execute the job, remember the result.
@@ -1457,6 +1567,9 @@ public class RCloneService : BackgroundService
         * So this is no user forced stop anymore. 
         */
         _wasUserStop = false;
+
+        // After a "Stop", ask for the interrupted jobs at once.
+        _lastJobPollUtc = DateTime.MinValue;
         
         /*
          * Start the actual operation.
@@ -1527,42 +1640,7 @@ public class RCloneService : BackgroundService
     {
         _logger.LogInformation("RCloneService: Stopping jobs.");
 
-        if (_rcloneHttpClient == null)
-        {
-            _logger.LogInformation("RCloneService: RClone not available, skipping job stop.");
-            await _stateMachine!.TransitionAsync(ServiceEvent.JobsCompleted);
-            return;
-        }
-
-        try
-        {
-            var rcloneClient = new RCloneClient(_rcloneHttpClient);
-            var jobList = await rcloneClient.GetJobListAsync(CancellationToken.None);
-            List<int>? list = null;
-
-            if (jobList.running_ids != null)
-            {
-                list = jobList.running_ids;
-            }
-
-            if (list != null)
-            {
-                foreach (var jobid in list)
-                {
-                    _logger.LogInformation($"RCloneService: Stopping job {jobid}");
-                    await rcloneClient.StopJobAsync(jobid, CancellationToken.None);
-                }
-            }
-        }
-        catch (HttpRequestException ex)
-        {
-            _logger.LogWarning("RCloneService: Unable to stop jobs - rclone not available: {Message}", ex.Message);
-        }
-        catch (TaskCanceledException ex) when (!ex.CancellationToken.IsCancellationRequested)
-        {
-            _logger.LogWarning("RCloneService: Unable to stop jobs - request timed out");
-        }
-
+        await _endJobsAsync(_ => true, Job.JobState.DoneFailure, CancellationToken.None);
         await _stateMachine!.TransitionAsync(ServiceEvent.JobsCompleted);
     }
 
@@ -1582,27 +1660,7 @@ public class RCloneService : BackgroundService
         try
         {
             // 1. Stop all running jobs
-            if (_rcloneHttpClient != null)
-            {
-                try
-                {
-                    var rcloneClient = new RCloneClient(_rcloneHttpClient);
-                    var jobList = await rcloneClient.GetJobListAsync(CancellationToken.None);
-                    
-                    if (jobList.running_ids != null)
-                    {
-                        foreach (var jobid in jobList.running_ids)
-                        {
-                            _logger.LogInformation($"RCloneService: Stopping job {jobid} for reauth");
-                            await rcloneClient.StopJobAsync(jobid, CancellationToken.None);
-                        }
-                    }
-                }
-                catch (Exception e)
-                {
-                    _logger.LogWarning($"Failed to stop jobs gracefully: {e.Message}");
-                }
-            }
+            await _endJobsAsync(_ => true, Job.JobState.DoneFailure, CancellationToken.None);
 
             // 2. Kill rclone process
             _logger.LogInformation("RCloneService: Killing rclone process for reauth");
@@ -1615,52 +1673,7 @@ public class RCloneService : BackgroundService
                 _rcloneHttpClient = null;
             }
             
-            // 4. Report interrupted jobs to Hannibal before clearing
-            {
-                List<Job> jobsToReport;
-                lock (_lo)
-                {
-                    jobsToReport = _runningJobs.Values.Select(r => r.Job).ToList();
-                }
-
-                if (jobsToReport.Count > 0)
-                {
-                    _logger.LogInformation("Reporting {count} interrupted job(s) as DoneFailure for reauth restart",
-                        jobsToReport.Count);
-                    try
-                    {
-                        using var scope = _serviceScopeFactory.CreateScope();
-                        var hannibalService = scope.ServiceProvider.GetRequiredService<IHannibalServiceClient>();
-                        foreach (var job in jobsToReport)
-                        {
-                            try
-                            {
-                                await hannibalService.ReportJobAsync(
-                                    new() { JobId = job.Id, State = Job.JobState.DoneFailure, Owner = _ownerId },
-                                    CancellationToken.None);
-                            }
-                            catch (Exception ex)
-                            {
-                                _logger.LogWarning("Failed to report job {jobId} during reauth: {error}",
-                                    job.Id, ex.Message);
-                            }
-                        }
-                    }
-                    catch (Exception ex)
-                    {
-                        _logger.LogWarning("Failed to create scope for reporting jobs during reauth: {error}",
-                            ex.Message);
-                    }
-                }
-            }
-
-            // 5. Clear job mappings
-            lock (_lo)
-            {
-                _runningJobs.Clear();
-            }
-            
-            // 5. Clear/reset config manager (will be regenerated with new tokens)
+            // 4. Clear/reset config manager (will be regenerated with new tokens)
             if (_configManager != null)
             {
                 _logger.LogInformation("RCloneService: Clearing rclone configuration");
@@ -1669,10 +1682,10 @@ public class RCloneService : BackgroundService
                 _configManager.SaveToFile(_rcloneConfigFile());
             }
             
-            // 6. Clear storage states in RCloneStorages so they reload with new tokens
+            // 5. Clear storage states in RCloneStorages so they reload with new tokens
             _rcloneStorages.ClearStorageStates();
             
-            // 7. Reload the storage list from Hannibal to get updated tokens
+            // 6. Reload the storage list from Hannibal to get updated tokens
             try
             {
                 using var scope = _serviceScopeFactory.CreateScope();
@@ -2127,51 +2140,8 @@ public class RCloneService : BackgroundService
 
     public async Task AbortJobAsync(int hannibalJobId, CancellationToken cancellationToken)
     {
-        int rcloneJobId;
-        lock (_lo)
-        {
-            var entry = _runningJobs.FirstOrDefault(kvp => kvp.Value.Job.Id == hannibalJobId);
-            if (entry.Value == null)
-            {
-                _logger.LogInformation("AbortJobAsync: job {JobId} not found (already finished?)", hannibalJobId);
-                return;
-            }
-            rcloneJobId = entry.Key;
-        }
-
-        // Stop the rclone job
-        if (_rcloneHttpClient != null)
-        {
-            try
-            {
-                var rcloneClient = new RCloneClient(_rcloneHttpClient);
-                await rcloneClient.StopJobAsync(rcloneJobId, cancellationToken);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning("Failed to stop rclone job {RCloneJobId}: {Message}", rcloneJobId, ex.Message);
-            }
-        }
-
-        // Report as cancelled to Hannibal
-        try
-        {
-            using var scope = _serviceScopeFactory.CreateScope();
-            var hannibalService = scope.ServiceProvider.GetRequiredService<IHannibalServiceClient>();
-            await hannibalService.ReportJobAsync(
-                new() { JobId = hannibalJobId, State = Job.JobState.Cancelled, Owner = _ownerId },
-                cancellationToken);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning("Failed to report job {JobId} as cancelled: {Message}", hannibalJobId, ex.Message);
-        }
-
-        // Remove from running jobs
-        lock (_lo)
-        {
-            _runningJobs.Remove(rcloneJobId);
-        }
+        // To the end, also if whoever asked for it goes away.
+        await _endJobsAsync(j => j.Job.Id == hannibalJobId, Job.JobState.Cancelled, CancellationToken.None);
     }
 
 
@@ -2199,42 +2169,10 @@ public class RCloneService : BackgroundService
         _isStarted = false;
 
         /*
-         * Report all acquired jobs as failed so they can be retried.
+         * Report all acquired jobs as failed so they can be retried. Killing rclone alone
+         * would leave its half-written *.partial files at the destination.
          */
-        List<Job> jobsToReport;
-        lock (_lo)
-        {
-            jobsToReport = _runningJobs.Values.Select(r => r.Job).ToList();
-            _runningJobs.Clear();
-        }
-
-        if (jobsToReport.Count > 0)
-        {
-            _logger.LogInformation($"Reporting {jobsToReport.Count} acquired job(s) as failed due to shutdown.");
-            try
-            {
-                using var scope = _serviceScopeFactory.CreateScope();
-                var hannibalService = scope.ServiceProvider.GetRequiredService<IHannibalServiceClient>();
-                foreach (var job in jobsToReport)
-                {
-                    try
-                    {
-                        _logger.LogInformation($"Reporting job {job.Id} as failed due to shutdown.");
-                        await hannibalService.ReportJobAsync(
-                            new() { JobId = job.Id, State = Job.JobState.DoneFailure, Owner = _ownerId },
-                            cancellationToken);
-                    }
-                    catch (Exception ex)
-                    {
-                        _logger.LogWarning(ex, $"Failed to report job {job.Id} during shutdown.");
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "Failed to create scope for reporting jobs during shutdown.");
-            }
-        }
+        await _endJobsAsync(_ => true, Job.JobState.DoneFailure, cancellationToken);
 
         _stopRCloneProcess();
 

@@ -19,6 +19,18 @@ public sealed class StubJobBehaviour
     public bool NeverFinish { get; set; }
 
     /// <summary>
+    /// How many <c>job/status</c> polls after <c>job/stop</c> still report the job as running.
+    /// The real rclone needs a moment to end a transfer.
+    /// </summary>
+    public int StopAfterPolls { get; set; } = 2;
+
+    /// <summary>
+    /// After how many polls that report it as finished the job is gone. The real rclone
+    /// forgets it after a minute.
+    /// </summary>
+    public int ForgetAfterPolls { get; set; } = int.MaxValue;
+
+    /// <summary>
     /// When set, the job completes as a failure carrying this error text.
     /// </summary>
     public string? Error { get; set; }
@@ -36,6 +48,8 @@ public sealed class StubJobBehaviour
     {
         CompleteAfterPolls = CompleteAfterPolls,
         NeverFinish = NeverFinish,
+        StopAfterPolls = StopAfterPolls,
+        ForgetAfterPolls = ForgetAfterPolls,
         Error = Error,
         Stats = Stats,
         StatsFail = StatsFail

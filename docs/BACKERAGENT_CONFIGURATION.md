@@ -142,7 +142,7 @@ is exempt from the second check. There is no login: every program on this comput
 | `/storages` | PUT | Updates storage-specific options at runtime |
 | `/status` | GET | Returns current state machine state |
 | `/start` | POST | Start job processing |
-| `/stop` | POST | Stop job processing |
+| `/stop` | POST | Stop job processing. Running rclone transfers end, and their jobs wait at the server; git jobs go on |
 | `/quit` | POST | Shut down the service |
 | `/jobs/{jobId}/abort` | POST | Abort a specific running job |
 | `/jobtransfers` | GET | Get current job transfer statistics |

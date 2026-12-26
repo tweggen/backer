@@ -52,7 +52,7 @@ public class RuleScheduler : BackgroundService, ISchedulerEventPublisher
     private static readonly TimeSpan DependencyDeferralDelay = TimeSpan.FromSeconds(30);
 
     // How long an agent may be silent before its job counts as failed
-    private static readonly TimeSpan SilentJobTimeout = TimeSpan.FromSeconds(120);
+    private static readonly TimeSpan SilentJobTimeout = JobReporting.ServerGivesUpAfter;
 
     private static readonly TimeSpan SilentJobCheckInterval = TimeSpan.FromMinutes(1);
 

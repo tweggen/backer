@@ -172,6 +172,86 @@ public class GitJobAbortTests
         (await factory.GitService.TryAbortJobAsync(303)).Should().BeFalse("the job must have ended by itself");
     }
 
+    /// <summary>
+    /// The server cannot be reached, or refuses a password that has been changed (BAK-109).
+    /// It then gives the job to somebody else, who would push to the same repository.
+    /// </summary>
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public async Task AJobThatCannotBeReported_IsStopped_UnlessTheServerAnswersInTime(bool answersInTime, bool isHanging)
+    {
+        var repoDir = Directory.CreateTempSubdirectory("backer-git-silent-").FullName;
+        var (sourceBare, destinationBare) = _seedRepos(repoDir);
+        var stubPath = OperatingSystem.IsWindows()
+            ? _writeHoldingGitStub(repoDir, "silent")
+            : _writeHoldingUnixGitStub(repoDir);
+
+        using var factory = await AgentHostFactory.CreateAsync(new AgentHostOptions
+        {
+            ConfigureGitWorkerOptions = options => options.GitPath = stubPath
+        });
+        var job = new TaskCompletionSource<Job?>();
+        factory.Hannibal
+            .AcquireNextJobAsync(Arg.Is<AcquireParams>(p => p.Capabilities == "git"), Arg.Any<CancellationToken>())
+            .Returns(job.Task, Task.FromResult<Job?>(null));
+        int nReports = 0;
+        factory.Hannibal.ReportJobAsync(Arg.Any<JobStatus>(), Arg.Any<CancellationToken>())
+            .Returns(async call =>
+            {
+                ++nReports;
+                if (isHanging)
+                {
+                    await Task.Delay(Timeout.Infinite, call.Arg<CancellationToken>());
+                }
+
+                return nReports % 3 == 0 && answersInTime
+                    ? new Result { Status = 0 }
+                    : throw new HttpRequestException("401");
+            });
+
+        await factory.StartAgentAsync();
+        factory.GitService._heartbeatInterval = factory.GitService._retryInterval = TimeSpan.FromMilliseconds(300);
+        factory.GitService._maxSilence = TimeSpan.FromSeconds(3);
+        job.SetResult(GitJobFixture.Build(404, sourceBare, destinationBare, Rule.RuleOperation.Copy));
+
+        await _waitUntilAsync(() => nReports >= (isHanging ? 1 : 3), "job 404 never reported");
+        await Task.Delay(TimeSpan.FromSeconds(5) + (isHanging ? JobReporting.ReportTimeout : TimeSpan.Zero));
+
+        (await factory.GitService.TryAbortJobAsync(404)).Should().Be(answersInTime);
+    }
+
+    /// <summary>
+    /// The mirror is done and harms nobody. A slow server must not cost its result.
+    /// </summary>
+    [Fact]
+    public async Task AFinishedMirror_IsReported_HoweverLongThatTakes()
+    {
+        var repoDir = Directory.CreateTempSubdirectory("backer-git-slow-report-").FullName;
+        var (sourceBare, destinationBare) = _seedRepos(repoDir);
+        using var factory = await AgentHostFactory.CreateAsync();
+        var job = new TaskCompletionSource<Job?>();
+        factory.Hannibal
+            .AcquireNextJobAsync(Arg.Is<AcquireParams>(p => p.Capabilities == "git"), Arg.Any<CancellationToken>())
+            .Returns(job.Task, Task.FromResult<Job?>(null));
+        var isReported = false;
+        factory.Hannibal.ReportJobAsync(Arg.Any<JobStatus>(), Arg.Any<CancellationToken>()).Returns(async call =>
+        {
+            if (call.Arg<JobStatus>().State == Job.JobState.Executing) throw new HttpRequestException("503");
+            await Task.Delay(TimeSpan.FromSeconds(4), call.Arg<CancellationToken>());
+            isReported = true;
+            return new Result { Status = 0 };
+        });
+
+        await factory.StartAgentAsync();
+        factory.GitService._heartbeatInterval = factory.GitService._retryInterval = TimeSpan.FromMilliseconds(300);
+        factory.GitService._maxSilence = TimeSpan.FromSeconds(2);
+        job.SetResult(GitJobFixture.Build(404, sourceBare, destinationBare, Rule.RuleOperation.Copy));
+
+        await _waitUntilAsync(() => isReported, "the result was lost");
+    }
+
     [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
     private static string _writeHoldingUnixGitStub(string dir)
     {
