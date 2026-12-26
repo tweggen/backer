@@ -404,6 +404,8 @@ totals: **152 passed, 1 skipped, 153 total.**
   `TXWTODO` at `:367` says as much — so a job that always fails is retried
   indefinitely. The test now asserts the real behaviour: a second `sync/copy`
   arrives, and the retry succeeds. A retry cap is worth its own decision.
+  (Since step 2 of `plan-rule-chains.md` a failed rclone run is recorded, and the
+  rule waits for its minimum retry time. Interrupted jobs are still queued again.)
 - *`Owner` is cleared on success too* (`:376-377`), so a completed job does not
   record which agent ran it.
 - *The agent's login credentials bypass the options pipeline.*

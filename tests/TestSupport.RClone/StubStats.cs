@@ -19,6 +19,7 @@ public sealed class StubStats
     public int TotalTransfers { get; set; }
     public int Errors { get; set; }
     public int Deletes { get; set; }
+    public int DeletedDirs { get; set; }
     public int Renames { get; set; }
     public int Listed { get; set; }
     public double Speed { get; set; }
@@ -59,6 +60,7 @@ public sealed class StubStats
             ["totalTransfers"] = TotalTransfers,
             ["errors"] = Errors,
             ["deletes"] = Deletes,
+            ["deletedDirs"] = DeletedDirs,
             ["renames"] = Renames,
             ["listed"] = Listed,
             ["speed"] = Speed,

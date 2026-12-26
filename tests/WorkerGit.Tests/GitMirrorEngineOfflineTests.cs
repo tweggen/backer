@@ -112,6 +112,8 @@ public sealed class GitMirrorEngineOfflineTests : IDisposable
 
         secondResult.Outcome.Should().Be(GitMirrorOutcome.Success);
         secondResult.TransferPerformed.Should().BeFalse();
+        firstResult.Changed.Should().BeTrue();
+        secondResult.Changed.Should().BeFalse();
         secondResult.Message.Should().Contain("already in sync");
 
         secondTrace.Records.Should().HaveCount(2);
@@ -139,6 +141,7 @@ public sealed class GitMirrorEngineOfflineTests : IDisposable
             _copyRequest(sourceBare, destinationBare), CancellationToken.None);
 
         secondResult.Outcome.Should().Be(GitMirrorOutcome.Success);
+        secondResult.Changed.Should().BeTrue();
         var destinationRefs = GitTestRepo.ForEachRef(destinationBare);
         destinationRefs.Should().ContainKey("refs/heads/feature");
         destinationRefs["refs/heads/feature"].Should().Be(GitTestRepo.ForEachRef(sourceBare)["refs/heads/feature"]);

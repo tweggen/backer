@@ -1,6 +1,6 @@
 # Rules that build on each other
 
-Status: **approved on 2026-12-26, step 1 implemented, steps 2 and 3 open.** Ticket: BAK-100. Written against
+Status: **approved on 2026-12-26, steps 1 and 2 implemented, step 3 open.** Ticket: BAK-100. Written against
 `origin/main` at `a897da5`; BAK-98 ("Run now") and BAK-99 (silent agents) are assumed to be merged.
 
 ## Goal
@@ -105,12 +105,21 @@ of them have the same name. Not covered:
 - Changing the base path of a local storage while a job uses it.
 
 ### Step 2: the agent says whether something changed (server and agent)
-- [ ] 2.1 rclone: right for copy and sync, for new, changed, deleted and renamed files, and for a run
+- [x] 2.1 rclone: right for copy and sync, for new, changed, deleted and renamed files, and for a run
       without changes, also while a second job runs. The end state ("with errors" or not) comes from the
       same job statistics; today it comes from a counter shared by all jobs. No suite starts rclone, so
-      this is proved by a script against the real rclone, with its output in the PR.
-- [ ] 2.2 git: right for new, moved and deleted refs, and for a run without changes.
-- [ ] 2.3 Old agent with new server, and new agent with old server, both work.
+      this is proved by a script against the real rclone, with its output in the PR. *(Output in the
+      PR; `RCloneJobResultTests` has the same cases. rclone counts neither new empty folders nor
+      changed file times, so they do not count as a change here)*
+- [x] 2.2 git: right for new, moved and deleted refs, and for a run without changes. *(Also for a push
+      that the destination refuses. `GitMirrorEngineOfflineTests`, `GitMirrorEngineGuardTests`)*
+- [x] 2.3 Old agent with new server, and new agent with old server, both work. *(Run with real agents)*
+
+**What counts as failed:** an rclone job is done "with errors" if it copied, deleted or at least compared
+files. Otherwise one unreadable file would keep the rule failing. If it achieved nothing, for example
+because the source folder does not exist, it has failed, and the rule tries again after its
+`MinRetryTime`. Before, such a job came back at once and without end. A job that was interrupted still
+goes back to waiting.
 
 ### Step 3: the chain (server, one migration)
 - [ ] 3.1 The example under "Goal" works from end to end, with a new file reaching the third

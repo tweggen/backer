@@ -23,11 +23,22 @@ public sealed class StubJobBehaviour
     /// </summary>
     public string? Error { get; set; }
 
+    /// <summary>
+    /// What <c>core/stats</c> answers for the group of this job. Without it, that
+    /// is <see cref="RCloneStub.Stats"/>, as for the sum of all jobs.
+    /// </summary>
+    public StubStats? Stats { get; set; }
+
+    /// <summary>When true, <c>core/stats</c> answers with an error for this job.</summary>
+    public bool StatsFail { get; set; }
+
     public StubJobBehaviour Clone() => new()
     {
         CompleteAfterPolls = CompleteAfterPolls,
         NeverFinish = NeverFinish,
-        Error = Error
+        Error = Error,
+        Stats = Stats,
+        StatsFail = StatsFail
     };
 }
 

@@ -4,6 +4,7 @@ using FluentAssertions;
 using Hannibal.Models;
 using Microsoft.EntityFrameworkCore;
 using TestSupport.Api;
+using TestSupport.RClone;
 using Xunit;
 
 namespace Backer.E2ETests;
@@ -39,7 +40,8 @@ public class FullLoopTests
         string sourcePath = "Documents/Work",
         string destinationPath = "Backups/Daily",
         string sourceBasePath = "",
-        string destinationBasePath = "")
+        string destinationBasePath = "",
+        TimeSpan? minRetryTime = null)
     {
         var source = await CreateStorageAsync(harness, "e2esource", sourceBasePath);
         var destination = await CreateStorageAsync(harness, "e2edest", destinationBasePath);
@@ -56,7 +58,7 @@ public class FullLoopTests
                 DestinationEndpointId = destinationEndpoint,
                 Operation = Rule.RuleOperation.Copy,
                 MaxDestinationAge = TimeSpan.FromHours(1),
-                MinRetryTime = TimeSpan.FromMinutes(15),
+                MinRetryTime = minRetryTime ?? TimeSpan.FromMinutes(15),
                 MaxTimeAfterSourceModification = TimeSpan.FromMinutes(30),
                 DailyTriggerTime = TimeSpan.FromHours(3)
             });
@@ -205,39 +207,30 @@ public class FullLoopTests
     }
 
     /// <summary>
-    /// A failed transfer is reported and the job goes back into the queue:
-    /// <c>ReportJobAsync</c> turns a reported <c>DoneFailure</c> into
-    /// <c>Ready</c> with no owner rather than recording the failure
-    /// (<c>HannibalServiceJobs.cs:361-372</c>), so the work is retried.
-    ///
-    /// <para>Worth knowing: nothing counts the retries, so a job that always
-    /// fails is retried indefinitely - the TXWTODO at that line says as
-    /// much. Here only the first attempt is scripted to fail, so the second
-    /// succeeds.</para>
+    /// A transfer that fails as a whole is recorded, and its rule tries again after
+    /// MinRetryTime with a new job. The same job would otherwise come back at once,
+    /// and forever if the source does not exist.
     /// </summary>
     [SkippableFact]
-    public async Task AFailedTransferIsRequeuedAndRetried_NotSilentlyDropped()
+    public async Task AFailedTransferIsTriedAgain_AfterTheMinimumRetryTime()
     {
         await using var harness = await ArrangeAsync();
+        harness.Stub.Script.EnqueueJob(
+            b => (b.Error, b.Stats) = ("directory not found", new StubStats { Errors = 1 }));
 
-        harness.Stub.Script.EnqueueFailure("directory not found");
+        var ruleId = await CreateCopyRuleAsync(harness, minRetryTime: TimeSpan.FromSeconds(10));
 
-        var ruleId = await CreateCopyRuleAsync(harness);
-
-        /*
-         * A second copy for the same rule is the observable proof that the
-         * first was reported as failed and the job put back on the queue.
-         */
-        await harness.Stub.WaitForRequestAsync(
-            "/sync/copy", count: 2, timeout: TimeSpan.FromSeconds(60));
-
-        var job = await harness.WaitForAsync(
+        var second = await harness.WaitForAsync(
             async context => await context.Jobs
                 .Where(j => j.FromRuleId == ruleId && j.State == Job.JobState.DoneSuccess)
                 .FirstOrDefaultAsync(),
-            "the retried job to succeed");
+            "the second attempt to succeed");
 
-        job.Should().NotBeNull();
+        var first = await harness.WithContextAsync(
+            context => context.Jobs.SingleAsync(j => j.FromRuleId == ruleId && j.Id != second.Id));
+        first.State.Should().Be(Job.JobState.DoneFailure);
+        second.StartFrom.Should().BeOnOrAfter(first.LastReported.AddSeconds(10));
+        harness.Stub.RequestsFor("/sync/copy").Should().HaveCount(2);
     }
 
     /// <summary>

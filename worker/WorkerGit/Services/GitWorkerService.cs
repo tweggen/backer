@@ -347,7 +347,7 @@ public sealed class GitWorkerService : BackgroundService
             _logger.LogInformation(
                 "GitWorkerService: job {JobId} finished as {State} (terminal={Terminal}): {Message}",
                 job.Id, state, terminal, result.Message);
-            await _reportAsync(job.Id, state, cts.Token, terminal);
+            await _reportAsync(job.Id, state, cts.Token, terminal, result.Changed);
         }
         catch (OperationCanceledException) when (cts.IsCancellationRequested)
         {
@@ -455,14 +455,19 @@ public sealed class GitWorkerService : BackgroundService
     }
 
     private async Task<Result?> _reportAsync(
-        int jobId, Job.JobState state, CancellationToken cancellationToken, bool terminal = false)
+        int jobId, Job.JobState state, CancellationToken cancellationToken, bool terminal = false,
+        bool? hasChanges = null)
     {
         try
         {
             using var scope = _serviceScopeFactory.CreateScope();
             var hannibalService = scope.ServiceProvider.GetRequiredService<IHannibalServiceClient>();
             return await hannibalService.ReportJobAsync(
-                new() { JobId = jobId, State = state, Owner = _ownerId, Terminal = terminal }, cancellationToken);
+                new()
+                {
+                    JobId = jobId, State = state, Owner = _ownerId, Terminal = terminal, Changed = hasChanges
+                },
+                cancellationToken);
         }
         catch (Exception e)
         {

@@ -377,7 +377,9 @@ public partial class HannibalService
     
     public async Task<Result> ReportJobAsync(JobStatus jobStatus, CancellationToken cancellationToken)
     {
-        _logger.LogInformation("job {jobId} reported back status {jobStatus}", jobStatus.JobId, jobStatus.State);
+        _logger.LogInformation(
+            "job {jobId} reported back status {jobStatus}, changed: {changed}",
+            jobStatus.JobId, jobStatus.State, jobStatus.Changed);
 
         int result;
         bool hasFinished = false;
