@@ -22,8 +22,8 @@ account, or replacing `Jwt__Key` for everybody, ends it.
 
 - **The server checks the time.** Five minutes of tolerance, the default of .NET, remain.
 - **The website gets a login that lasts as long as its cookie.** It asks for the duration when logging in:
-  30 days with "Remember me", 12 hours without, counted from the login. The server gives nobody more than
-  30 days. Whoever does not ask, which is every agent, gets one hour as today.
+  90 days with "Remember me", 72 hours without, counted from the login. The server gives nobody more than
+  90 days. Whoever does not ask, which is every agent, gets one hour as today.
 - **Both cookies of the website end together with the login.** Then the website itself knows that nobody
   is logged in any more, and every page, also the home page, leads to the login page.
 - **A refused request on an open page leads to the login page**, whatever button caused it. The code for
@@ -39,15 +39,15 @@ account, or replacing `Jwt__Key` for everybody, ends it.
 
 | | Question | Recommendation |
 |---|---|---|
-| D1 | How long does a login on the website last? | 30 days with "Remember me", as it says today, and 12 hours without |
-| D2 | Does a new password end all logins? | Yes. Otherwise a stolen login stays valid for up to 30 days. The agents stop at once then, until they are given the new password, and a transfer that is running counts as failed |
-| D3 | Renew the website's login silently instead? | No. That needs a second kind of login, stored on the server, and more code that has to be right. It can be added if logging in once a month is a nuisance |
+| D1 | How long does a login on the website last? | **Decided on 2026-12-26:** 90 days with "Remember me", which is less of a nuisance than 30, and 72 hours without, so that it lasts for a weekend |
+| D2 | Does a new password end all logins? | Yes. Otherwise a stolen login stays valid for up to 90 days. The agents stop at once then, until they are given the new password, and a transfer that is running counts as failed |
+| D3 | Renew the website's login silently instead? | No. That needs a second kind of login, stored on the server, and more code that has to be right. It can be added if logging in every three months is a nuisance |
 | D4 | "Change password" in the same step? | Yes. Without it, D2 helps nobody |
 
 ## Gates
 
 - [ ] 1 On every route that needs a login, an expired one gets 401; so does one whose account has a new
-      password since. Integration tests for both, and for the limit of 30 days.
+      password since. Integration tests for both, and for the limit of 90 days.
 - [ ] 2 An agent whose login expires carries on: next request, running transfer, and reconnect of the hub.
       Tested with a login of a few seconds and the tolerance switched off.
 - [ ] 3 In a browser: after the login has expired, every page leads to the login page, and logging in works
