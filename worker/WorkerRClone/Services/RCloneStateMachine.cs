@@ -96,7 +96,6 @@ public class RCloneStateMachine
                 Transitions = new()
                 {
                     [ServiceEvent.StartRequested] = RCloneServiceState.ServiceState.Running,
-                    [ServiceEvent.StopRequested] = RCloneServiceState.ServiceState.WaitStop,
                     [ServiceEvent.StorageReauthenticationRequired] = RCloneServiceState.ServiceState.RestartingForReauth
                 }
             },
@@ -105,7 +104,6 @@ public class RCloneStateMachine
             {
                 State = RCloneServiceState.ServiceState.Running,
                 OnEnter = async () => await _service._startRunningImpl(),
-                OnExit = async () => { _service._wasUserStop = false; },
                 Transitions = new()
                 {
                     [ServiceEvent.StopRequested] = RCloneServiceState.ServiceState.WaitStop,
@@ -119,8 +117,7 @@ public class RCloneStateMachine
                 OnEnter = async () => await _service._stopJobsImpl(),
                 Transitions = new()
                 {
-                    [ServiceEvent.JobsCompleted] = RCloneServiceState.ServiceState.WaitStart,
-                    [ServiceEvent.StartRequested] = RCloneServiceState.ServiceState.Running
+                    [ServiceEvent.JobsCompleted] = RCloneServiceState.ServiceState.WaitStart
                 }
             },
             
@@ -170,13 +167,6 @@ public class RCloneStateMachine
         catch (Exception ex)
         {
             _service._logger.LogError(ex, "Error invoking OnStateChanged callback");
-        }
-        
-        // Execute exit action outside of lock
-        var prevConfig = _stateConfigs[_currentState];
-        if (prevConfig.OnExit != null)
-        {
-            await prevConfig.OnExit();
         }
         
         // Execute enter action

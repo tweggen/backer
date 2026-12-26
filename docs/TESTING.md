@@ -12,7 +12,7 @@ hosted agent, full loop) is documented in `docs/roadmap/planned/plan-e2e-test-ha
 | `tests/Tools.Tests` | 9 | nothing — pure unit |
 | `tests/WorkerGit.Tests` | 30 | nothing — pure unit (1 fails and 1 skips on Linux, see below) |
 | `tests/Hannibal.IntegrationTests` | 264 | a local PostgreSQL (skips cleanly without one) |
-| `tests/BackerAgent.IntegrationTests` | 79 | nothing — hosts the agent against an rclone stub, in-process or as a program of its own (3 fail on Linux, see below) |
+| `tests/BackerAgent.IntegrationTests` | 87 | nothing — hosts the agent against an rclone stub, in-process or as a program of its own (3 fail on Linux, see below) |
 | `tests/Backer.E2ETests` | 12 | a local PostgreSQL (skips cleanly without one; 1 fails on Linux, see below) |
 
 ```bash

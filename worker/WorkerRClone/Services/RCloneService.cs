@@ -26,10 +26,13 @@ namespace WorkerRClone.Services;
 public class RCloneService : BackgroundService
 {
     internal RCloneServiceState _state = new();
-    private RCloneStateMachine? _stateMachine;
+    internal RCloneStateMachine? _stateMachine;
     
-    internal bool _wasUserStop = false;
-    private bool _restartAfterReauth = false;
+    /**
+     * What "Start" and "Stop" said last, or true after an automatic start. It outlives the
+     * restart of rclone for new tokens. As long as it is null, Autostart decides.
+     */
+    internal bool? _shouldRun;
     
     private object _lo = new();
     
@@ -1541,15 +1544,10 @@ public class RCloneService : BackgroundService
             return;
         }
         
-        if (_restartAfterReauth)
+        _shouldRun ??= _options.Autostart ? true : null;
+        if (_shouldRun == true)
         {
-            _restartAfterReauth = false;
-            _logger.LogInformation("RCloneService: Restarting after reauthentication, transitioning to Running.");
-            await _stateMachine.TransitionAsync(ServiceEvent.StartRequested);
-        }
-        else if (_options.Autostart && !_wasUserStop)
-        {
-            _logger.LogInformation("RCloneService: Autostart enabled, transitioning to Running.");
+            _logger.LogInformation("RCloneService: Autostart, or running before, transitioning to Running.");
             await _stateMachine.TransitionAsync(ServiceEvent.StartRequested);
         }
         else
@@ -1562,15 +1560,9 @@ public class RCloneService : BackgroundService
     {
         _logger.LogInformation("RCloneService: Running.");
 
-        /*
-        * Now we definitely transition to running.
-        * So this is no user forced stop anymore. 
-        */
-        _wasUserStop = false;
-
         // After a "Stop", ask for the interrupted jobs at once.
         _lastJobPollUtc = DateTime.MinValue;
-        
+
         /*
          * Start the actual operation.
          * Unfortunately we cannot unsubscribe from this subscription, so we
@@ -1634,6 +1626,12 @@ public class RCloneService : BackgroundService
             
             _isConnectionSubscribed = true;
         }
+
+        // "Stop" does nothing in WaitStart, and may have come just before we left it.
+        if (_shouldRun == false)
+        {
+            await _stateMachine!.TransitionAsync(ServiceEvent.StopRequested);
+        }
     }
 
     internal async Task _stopJobsImpl()
@@ -1651,10 +1649,6 @@ public class RCloneService : BackgroundService
     {
         _logger.LogInformation("RCloneService: Handling storage reauthentication - cleaning up...");
 
-        // The service was running when the token expired, so ensure we
-        // auto-restart after reauth rather than getting stuck in WaitStart.
-        _wasUserStop = false;
-        _restartAfterReauth = true;
         _stderrTokenErrorCount = 0;
 
         try
@@ -1877,50 +1871,13 @@ public class RCloneService : BackgroundService
             return;
         }
         
-        switch (_state.State)
-        {
-            case RCloneServiceState.ServiceState.Starting:
-            case RCloneServiceState.ServiceState.WaitConfig:
-            case RCloneServiceState.ServiceState.CheckOnline:
-            case RCloneServiceState.ServiceState.BackendsLoggingIn:
-            case RCloneServiceState.ServiceState.CheckRCloneProcess:
-            case RCloneServiceState.ServiceState.StartRCloneProcess:
-                /*
-                 * Still booting up, queue the start request.
-                 */
-                _logger.LogInformation("RCloneService: Queueing start request (still starting up).");
-                _stateMachine.QueueEvent(ServiceEvent.StartRequested);
-                break;
-            
-            case RCloneServiceState.ServiceState.WaitStart:
-                /*
-                 * Ready to start, trigger immediately.
-                 */
-                _logger.LogInformation("RCloneService: Starting jobs.");
-                await _stateMachine.TransitionAsync(ServiceEvent.StartRequested);
-                break;
-            
-            case RCloneServiceState.ServiceState.Running:
-                /*
-                 * Already running, ignore request.
-                 */
-                _logger.LogInformation("RCloneService: Already running, ignoring start request.");
-                break;
+        _logger.LogInformation("RCloneService: Start requested in state {state}.", _state.State);
+        _shouldRun = true;
 
-            case RCloneServiceState.ServiceState.WaitStop:
-                /*
-                 * Queue start request to restart after stopping.
-                 */
-                _logger.LogInformation("RCloneService: Queueing start request (currently stopping).");
-                _stateMachine.QueueEvent(ServiceEvent.StartRequested);
-                break;
-            
-            case RCloneServiceState.ServiceState.Exiting:
-                /*
-                 * Ignore, we are shutting down.
-                 */
-                _logger.LogWarning("RCloneService: Start requested but service is exiting.");
-                break;
+        // Unless it is running, it is on its way to WaitStart, which looks at _shouldRun.
+        if (_state.State == RCloneServiceState.ServiceState.WaitStart)
+        {
+            await _stateMachine.TransitionAsync(ServiceEvent.StartRequested);
         }
     }
 
@@ -1936,51 +1893,12 @@ public class RCloneService : BackgroundService
             return;
         }
         
-        _wasUserStop = true;
-        
-        switch (_state.State)
-        {
-            case RCloneServiceState.ServiceState.Starting:
-            case RCloneServiceState.ServiceState.WaitConfig:
-            case RCloneServiceState.ServiceState.CheckOnline:
-            case RCloneServiceState.ServiceState.BackendsLoggingIn:
-            case RCloneServiceState.ServiceState.CheckRCloneProcess:
-            case RCloneServiceState.ServiceState.StartRCloneProcess:
-                /*
-                 * Still booting up, queue the stop request.
-                 */
-                _logger.LogInformation("RCloneService: Queueing stop request (still starting up).");
-                _stateMachine.QueueEvent(ServiceEvent.StopRequested);
-                break;
-            
-            case RCloneServiceState.ServiceState.WaitStart:
-                /*
-                 * Not started yet, nothing to stop.
-                 */
-                _logger.LogInformation("RCloneService: Not started yet, nothing to stop.");
-                break;
-            
-            case RCloneServiceState.ServiceState.Running:
-                /*
-                 * Currently running, trigger stop.
-                 */
-                _logger.LogInformation("RCloneService: Stopping jobs.");
-                await _stateMachine.TransitionAsync(ServiceEvent.StopRequested);
-                break;
+        _logger.LogInformation("RCloneService: Stop requested in state {state}.", _state.State);
+        _shouldRun = false;
 
-            case RCloneServiceState.ServiceState.WaitStop:
-                /*
-                 * Already stopping.
-                 */
-                _logger.LogInformation("RCloneService: Already stopping.");
-                break;
-            
-            case RCloneServiceState.ServiceState.Exiting:
-                /*
-                 * Ignore, we are shutting down.
-                 */
-                _logger.LogWarning("RCloneService: Stop requested but service is exiting.");
-                break;
+        if (_state.State == RCloneServiceState.ServiceState.Running)
+        {
+            await _stateMachine.TransitionAsync(ServiceEvent.StopRequested);
         }
     }
     
