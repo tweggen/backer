@@ -142,6 +142,19 @@ public partial class HannibalService
             throw new InvalidDataException($"Unable to change user id");
         }
 
+        /*
+         * The running transfer would continue in the old folder, while the server
+         * takes the new one for the one in use.
+         */
+        if ((updatedEndpoint.StorageId != endpoint.StorageId || updatedEndpoint.Path != endpoint.Path)
+            && await _jobsOf(_currentUser.Id).AnyAsync(
+                j => j.State == Job.JobState.Executing
+                     && (j.SourceEndpointId == id || j.DestinationEndpointId == id), cancellationToken))
+        {
+            throw new InvalidOperationException(
+                "A job is using this endpoint. Its path and storage can be changed when the job has ended.");
+        }
+
         // Verify the new storage exists if it's being changed
         if (updatedEndpoint.StorageId != endpoint.StorageId)
         {

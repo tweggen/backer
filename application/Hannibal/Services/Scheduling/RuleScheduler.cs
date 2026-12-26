@@ -13,7 +13,8 @@ namespace Hannibal.Services.Scheduling;
 /// Event-driven rule scheduler.
 ///
 /// Rules can build on each other: if Rule C reads from a path that overlaps Rule A's
-/// destination, C gets no job while A has one that runs or, for a day at most, waits.
+/// destination, C gets no job while A has one, for a day at most. That is for the order
+/// only. AcquireNextJobAsync makes sure that nobody reads what is being written.
 /// </summary>
 public class RuleScheduler : BackgroundService, ISchedulerEventPublisher
 {
@@ -46,6 +47,9 @@ public class RuleScheduler : BackgroundService, ISchedulerEventPublisher
 
     // Configuration
     private bool _enableJobCreation = false;  // Start disabled, enable via config
+
+    // How long a rule or its job may hold up the rules that read what it writes
+    private static readonly TimeSpan MaxPrecedence = TimeSpan.FromDays(1);
 
     // Short delay for deferred rules (re-check after 30 seconds)
     private static readonly TimeSpan DependencyDeferralDelay = TimeSpan.FromSeconds(30);
@@ -327,20 +331,22 @@ public class RuleScheduler : BackgroundService, ISchedulerEventPublisher
 
     /// <summary>
     /// Which rules does this one have to wait for, because they write to its source?
+    /// None, if somebody asked for it or if it has waited for long enough. Then agents
+    /// still get its job only when nobody writes to its source any more.
     /// </summary>
-    /// <param name="runNow">
-    /// Somebody asked for this rule. Then only a transfer that is really running counts.
-    /// </param>
     private async Task<List<int>> FindBlockingRulesAsync(
-        int ruleId, bool runNow, HannibalContext context, CancellationToken cancellationToken)
+        ScheduledRule due, HannibalContext context, CancellationToken cancellationToken)
     {
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
         int[] writers;
         lock (_queueLock)
         {
-            writers = _prerequisites.GetValueOrDefault(ruleId, new HashSet<int>()).ToArray();
+            writers = _prerequisites.GetValueOrDefault(due.RuleId, new HashSet<int>()).ToArray();
         }
 
-        if (writers.Length == 0)
+        if (writers.Length == 0
+            || due.Reason == ScheduleReason.ManualTrigger
+            || now - due.WaitingSince >= MaxPrecedence)
         {
             return new List<int>();
         }
@@ -348,31 +354,26 @@ public class RuleScheduler : BackgroundService, ISchedulerEventPublisher
         /*
          * From the database and not from our own record: a failed job may be waiting
          * for its next attempt, and an agent may have taken up a silent one again.
-         * A job that waits does so for a computer that may be switched off for weeks.
-         * It blocks until its EndBy, which the next attempts do not move.
+         * EndBy, because a job may wait for a computer that is switched off for weeks,
+         * or fail again and again.
          */
-        var now = _timeProvider.GetUtcNow().UtcDateTime;
         var blocking = await context.Jobs
-            .Where(j => writers.Contains(j.FromRuleId)
-                        && (j.State == Job.JobState.Executing
-                            || !runNow && j.EndBy > now
-                                       && (j.State == Job.JobState.Preparing || j.State == Job.JobState.Ready)))
+            .Where(j => writers.Contains(j.FromRuleId) && j.EndBy > now
+                        && (j.State == Job.JobState.Preparing || j.State == Job.JobState.Ready
+                                                              || j.State == Job.JobState.Executing))
             .Select(j => j.FromRuleId)
             .Distinct()
             .ToListAsync(cancellationToken);
 
-        if (!runNow)
+        /*
+         * A writer that is due, but has to wait for its own writer, has no job yet.
+         * Those in a cycle with this rule do not count: they would wait for each other.
+         */
+        lock (_queueLock)
         {
-            /*
-             * A writer that is due, but has to wait for its own writer, has no job yet.
-             * Those in a cycle with this rule do not count: they would wait for each other.
-             */
-            lock (_queueLock)
-            {
-                blocking.AddRange(writers.Where(id =>
-                    _scheduledRules.TryGetValue(id, out var writer) && writer.WaitsForWriter
-                                                                    && !DependsOn(id, ruleId)));
-            }
+            blocking.AddRange(writers.Where(id =>
+                _scheduledRules.TryGetValue(id, out var writer) && writer.WaitingSince != null
+                                                                && !DependsOn(id, due.RuleId)));
         }
 
         return blocking;
@@ -381,7 +382,7 @@ public class RuleScheduler : BackgroundService, ISchedulerEventPublisher
     /// <summary>
     /// Schedule a rule for execution (thread-safe)
     /// </summary>
-    private void ScheduleRule(int ruleId, DateTime executeAt, ScheduleReason reason, bool waitsForWriter = false)
+    private void ScheduleRule(int ruleId, DateTime executeAt, ScheduleReason reason, DateTime? waitingSince = null)
     {
         lock (_queueLock)
         {
@@ -394,7 +395,7 @@ public class RuleScheduler : BackgroundService, ISchedulerEventPublisher
 
                 if (existing.Reason == ScheduleReason.ManualTrigger)
                 {
-                    // Still waiting for its turn. Another event must not turn it into an ordinary run.
+                    // Somebody asked for it. Another event must not turn it into an ordinary run.
                     reason = ScheduleReason.ManualTrigger;
                 }
             }
@@ -404,7 +405,7 @@ public class RuleScheduler : BackgroundService, ISchedulerEventPublisher
                 RuleId = ruleId,
                 NextExecuteTime = executeAt,
                 Reason = reason,
-                WaitsForWriter = waitsForWriter
+                WaitingSince = waitingSince
             };
 
             _scheduledRules[ruleId] = scheduled;
@@ -505,15 +506,14 @@ public class RuleScheduler : BackgroundService, ISchedulerEventPublisher
                 return;
             }
 
-            var blocking = await FindBlockingRulesAsync(
-                ruleId, due.Reason == ScheduleReason.ManualTrigger, context, cancellationToken);
+            var blocking = await FindBlockingRulesAsync(due, context, cancellationToken);
             if (blocking.Count > 0)
             {
                 _logger.LogInformation(
                     "Rule {RuleId} ({RuleName}) deferred: rules [{Blocking}] write to its source",
                     ruleId, rule.Name, string.Join(", ", blocking));
                 ScheduleRule(ruleId, _timeProvider.GetUtcNow().UtcDateTime + DependencyDeferralDelay,
-                    due.Reason, waitsForWriter: true);
+                    due.Reason, due.WaitingSince ?? _timeProvider.GetUtcNow().UtcDateTime);
                 return;
             }
 
@@ -539,7 +539,8 @@ public class RuleScheduler : BackgroundService, ISchedulerEventPublisher
             _logger.LogError(ex, "Error processing rule {RuleId}", ruleId);
 
             // It has left the queue, and nothing else would bring it back.
-            ScheduleRule(ruleId, _timeProvider.GetUtcNow().UtcDateTime + DependencyDeferralDelay, due.Reason);
+            ScheduleRule(ruleId, _timeProvider.GetUtcNow().UtcDateTime + DependencyDeferralDelay,
+                due.Reason, due.WaitingSince);
         }
     }
 
@@ -564,7 +565,7 @@ public class RuleScheduler : BackgroundService, ISchedulerEventPublisher
             State = Job.JobState.Ready,
             StartFrom = now,
             // Until then, a job that waits also holds up the rules that read what it writes.
-            EndBy = now + TimeSpan.FromDays(1),
+            EndBy = now + MaxPrecedence,
             SourceEndpoint = rule.SourceEndpoint,
             DestinationEndpoint = rule.DestinationEndpoint,
             Status = 0
@@ -736,7 +737,8 @@ public class RuleScheduler : BackgroundService, ISchedulerEventPublisher
         {
             foreach (var dependentId in _dependents.GetValueOrDefault(completedRuleId, new HashSet<int>()))
             {
-                ScheduleRule(dependentId, _timeProvider.GetUtcNow().UtcDateTime, ScheduleReason.DependencySatisfied);
+                ScheduleRule(dependentId, _timeProvider.GetUtcNow().UtcDateTime, ScheduleReason.DependencySatisfied,
+                    _scheduledRules.GetValueOrDefault(dependentId)?.WaitingSince);
             }
         }
     }

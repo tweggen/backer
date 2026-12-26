@@ -10,10 +10,11 @@ public class ScheduledRule
     public ScheduleReason Reason { get; set; }
 
     /// <summary>
-    /// The rule is due, but another one still has to write to its source. Rules that
-    /// read what this one writes wait as well, although it has no job yet.
+    /// Since when the rule is due, but gets no job because another one still has to write
+    /// to its source. Null if it does not wait. Rules that read what this one writes wait
+    /// as well, although it has no job yet.
     /// </summary>
-    public bool WaitsForWriter { get; set; }
+    public DateTime? WaitingSince { get; set; }
 }
 
 /// <summary>

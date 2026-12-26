@@ -84,7 +84,8 @@ public partial class HannibalService
          * People write the same folder as "/data", "data", "data/" or "\data", and the
          * whole storage as "" or "/". The slash at the end keeps "data" and "data2" apart.
          */
-        var segments = path.Trim().Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries);
+        var segments = path.Trim().Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries)
+            .Where(segment => segment != ".");
         return $"{storageId}:/" + string.Concat(segments.Select(segment => segment + "/"));
     }
 
@@ -116,6 +117,15 @@ public partial class HannibalService
         await _obtainUser();
         
         _logger.LogInformation("new job requested by for client with capas {capabilities}", acquireParams.Capabilities);
+
+        /*
+         * One agent of a user after the other. All of them ask at the same moment when
+         * they hear about a new job. Each has to see what the one before has taken, or
+         * one gets the job that writes to a folder and the next one that reads it.
+         */
+        await using var transaction = await _context.Database.BeginTransactionAsync(cancellationToken);
+        await _context.Database.ExecuteSqlAsync(
+            $"SELECT pg_advisory_xact_lock(hashtext({_currentUser!.Id}))", cancellationToken);
 
         var listPossibleJobs = await _jobsOf(_currentUser!.Id)
             .Where(j => j.State == Job.JobState.Ready && j.Owner == "")
@@ -220,6 +230,8 @@ public partial class HannibalService
             // read above and this UPDATE. Move on to the next eligible candidate
             // rather than treating the race as a failure.
         }
+
+        await transaction.CommitAsync(cancellationToken);
 
         if (job != null)
         {
@@ -422,6 +434,8 @@ public partial class HannibalService
                         // TXWTODO: Include something like number of retries? To not jam the pipeline with an erranous job?
                         job.State = Job.JobState.Ready;
                         job.Owner = "";
+                        // To the end of the queue, or the others would never get their turn.
+                        job.StartFrom = DateTime.UtcNow;
                     }
                     hasFinished = true;
                     finalState = Job.JobState.DoneFailure;

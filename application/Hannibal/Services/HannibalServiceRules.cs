@@ -241,10 +241,9 @@ public partial class HannibalService
 
         /*
          * The scheduler derives the next run from the most recent job. Without a
-         * state the rule counts as never run and is due at once, even if it first
-         * has to wait for another rule or the server restarts. Checking and
-         * deleting is one statement, because the scheduler may be creating a job
-         * for this very rule.
+         * state the rule counts as never run and is due at once, also if the
+         * server restarts. Checking and deleting is one statement, because the
+         * scheduler may be creating a job for this very rule.
          */
         var states = _ruleStatesOf(_currentUser.Id).Where(rs => rs.RuleId == ruleId);
         await states

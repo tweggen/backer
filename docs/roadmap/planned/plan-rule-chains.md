@@ -73,18 +73,28 @@ Each step is one ticket and one PR.
       a rule is due, so that an import counts too; `EndpointUpdatedEvent` is removed.
       `ChangedEndpoint_ChangesWhoWaitsForWhom`)*
 - [x] 1.3 Of several due rules the writer starts first. Cycles do not block. *(Also across several rules
-      in a row: a rule that still waits for its own writer holds up those that read from it.
-      `RulesDueTogether_StartWriterFirst`, `RulesInACycle_DoNotWaitForEachOther`)*
+      in a row: a rule that still waits for its own writer holds up those that read from it, for one day
+      at most. `RulesDueTogether_StartWriterFirst`, `RuleWhoseWriterWaits_IsHeldBackForOneDay`,
+      `RulesInACycle_DoNotWaitForEachOther`)*
 - [x] 1.4 Which rules are active is read from the database. That includes a failed job that waits for its
       next attempt, and a job that its agent took up again after silence (BAK-99). *(`UpstreamJobThatBecomesActiveAgain_BlocksItsDependant`)*
 - [x] 1.5 A waiting job blocks its dependants for the time in D5 at most, also if it fails and is
       repeated again and again. The protection that never
       worked is removed, with the test that pins it. *(BAK-81;
-      `WaitingUpstreamJob_BlocksItsDependant_ForOneDay_AlsoAfterAFailedAttempt`,
-      `RunningUpstreamJob_BlocksItsDependant_WithoutLimit`)*
+      `WaitingUpstreamJob_BlocksItsDependant_ForOneDay_AlsoAfterAFailedAttempt`. A failed job goes to the
+      end of the queue: `A_rule_gets_its_turn_although_the_one_before_it_fails_again_and_again`)*
 - [x] 1.6 "Run now" does not wait for an upstream job that only waits, but for one that is running.
-      *(`RunNow_WaitsOnlyForARunningUpstreamJob`,
+      *(The job is created at once, and agents get it when nobody writes any more.
+      `RunNow_CreatesTheJobAtOnce`, `A_rule_that_reads_what_another_one_is_writing_runs_after_it`,
       `Two_rules_started_in_a_row_are_carried_out_in_this_order`)*
+- [x] 1.7 Nobody reads what is being written, also when several agents ask at the same moment. *(Added in
+      the review. For the same reason an endpoint in use cannot be moved.
+      `Agents_that_ask_at_the_same_time_do_not_get_the_writer_and_the_reader`,
+      `An_endpoint_cannot_move_while_a_job_uses_it`)*
+
+**Two locks:** the scheduler holds back a job for the sake of the order, for one day at most. After that
+the job exists, also while the upstream job is still running. D5 ("a job that is running blocks as long
+as it runs") is then kept by the server when it hands out jobs (`AcquireNextJobAsync`).
 
 ### Step 2: the agent says whether something changed (server and agent)
 - [ ] 2.1 rclone: right for copy and sync, for new, changed, deleted and renamed files, and for a run

@@ -41,9 +41,9 @@ For this repository specifically:
   stub git process … never started"), and `AC8_LongRunningGitJob_SurvivesThe120sServerTimeout_ViaHeartbeat`
   in `Backer.E2ETests`. Those five are Windows-only by construction, not broken code. Green
   otherwise; all seven suites measured on Linux 2026-12-26 against a local PostgreSQL:
-  `Hannibal.Tests` 168 of 170, `WorkerRClone.Tests` 53 of 54 (the opt-in OneDrive check skips),
-  `Tools.Tests` 9 of 9, `WorkerGit.Tests` 28 of 30 (one skips), `Hannibal.IntegrationTests` 188
-  of 188, `BackerAgent.IntegrationTests` 54 of 57, `Backer.E2ETests` 10 of 11. `Hannibal.IntegrationTests`
+  `Hannibal.Tests` 169 of 171, `WorkerRClone.Tests` 53 of 54 (the opt-in OneDrive check skips),
+  `Tools.Tests` 9 of 9, `WorkerGit.Tests` 28 of 30 (one skips), `Hannibal.IntegrationTests` 193
+  of 193, `BackerAgent.IntegrationTests` 54 of 57, `Backer.E2ETests` 10 of 11. `Hannibal.IntegrationTests`
   and `Backer.E2ETests` skip cleanly with no PostgreSQL — a fully skipped suite also exits 0, so
   confirm they ran before calling integration coverage green.
 - **No CI.** There is no `.github/`, so nothing checks a PR and `NASSAU-PROCESS.md` §9's CI
@@ -202,10 +202,12 @@ dotnet publish YourBacker\YourBacker.csproj  -c Release -r win-x64
     rclone gets, are in `LocalStorage` (`application/Hannibal/Models/`), used by server, Poe and agent.
     Only agents with the capability `local-base-path` get jobs with a base path
 - **Endpoint**: A specific path within a Storage, relative to the base path of a local one
-- **RuleScheduler**: Event-driven scheduler that creates Jobs from Rules. A rule gets no job while
-  another rule that writes to its source has one that runs, or that has waited for less than a day
-  (`Job.EndBy`). Of rules that are due together, the writer comes first. "Run now" waits for running
-  jobs only. `HannibalService.EndpointKey` decides whether two endpoints overlap
+- **RuleScheduler**: Event-driven scheduler that creates Jobs from Rules. Who writes to a folder comes
+  before who reads it: a rule waits for its job while a rule that writes to its source has one or
+  waits itself, for one day at most and not at all after "Run now". That is only for the order.
+- **What keeps a job from reading a folder that is being written** is `AcquireNextJobAsync`: agents get
+  no job whose endpoints are in use, and it serves one agent of a user after the other.
+  `HannibalService.EndpointKey` decides whether two endpoints overlap
 
 ## Authentication
 

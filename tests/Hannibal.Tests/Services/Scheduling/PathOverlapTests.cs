@@ -21,6 +21,7 @@ public class PathOverlapTests
     [InlineData("/data", "data", true)]            // People write one folder in many ways
     [InlineData("data/", "\\data", true)]
     [InlineData("a//b", "a\\b", true)]
+    [InlineData("./data", "data", true)]
     [InlineData("", "data", true)]                 // The whole storage contains every folder
     [InlineData("/", "data", true)]
     [InlineData("data", "Data", false)]            // Whether case matters depends on the provider
