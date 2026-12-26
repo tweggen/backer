@@ -1090,6 +1090,71 @@ public class SchedulerDeterminismTests : ApiIntegrationTestBase
         await Fixture.ResetAsync();
     }
 
+    /// <summary>
+    /// The writer's computer was switched off during its job. That holds up a Copy no longer,
+    /// but a Sync until the writer has succeeded, however long that takes.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SilentJob_HoldsBackASync_ForLongerThanADay(bool hasWaitingJob)
+    {
+        var t0 = DateTime.UtcNow;
+        var (ruleAId, ruleCId, _) = await _seedPairAsync(t0, Job.JobState.Executing);
+        await using (var context = Fixture.CreateContext())
+        {
+            var ruleC = await context.Rules.Include(r => r.SourceEndpoint).Include(r => r.DestinationEndpoint)
+                .SingleAsync(r => r.Id == ruleCId);
+            ruleC.Operation = Rule.RuleOperation.Sync;
+            if (hasWaitingJob)
+            {
+                var jobC = _buildJob("pair-user", "waiting", ruleC, ruleC.SourceEndpoint, ruleC.DestinationEndpoint,
+                    Job.JobState.Ready, owner: "", lastReported: t0);
+                context.RuleStates.Add(new RuleState { Rule = ruleC, RecentJob = jobC, ExpiredAfter = t0 });
+            }
+
+            await context.SaveChangesAsync();
+        }
+
+        await using (var harness = CreateHarness(t0))
+        {
+            await harness.StartAsync();
+            await WaitUntilAsync(
+                () => Task.FromResult(harness.Scheduler.GetDependencyGraph().ContainsKey(ruleCId)),
+                "the scheduler did not start");
+
+            harness.Clock.Advance(TimeSpan.FromSeconds(130));
+            await harness.WakeAsync();
+            await _waitForStateAsync(ruleAId, Job.JobState.DoneFailure);
+
+            for (var day = 0; day < 3; day++)
+            {
+                await _assertJobCountStaysAsync(ruleCId, 0, TimeSpan.FromMilliseconds(300));
+                harness.Clock.Advance(TimeSpan.FromHours(23));
+                await harness.WakeAsync();
+            }
+
+            await using (var context = Fixture.CreateContext())
+            {
+                (await context.Rules.Where(r => r.Id == ruleAId).ExecuteUpdateAsync(
+                    s => s.SetProperty(r => r.IncompleteSince, (DateTime?)null))).Should().Be(1);
+            }
+
+            harness.Clock.Advance(TimeSpan.FromSeconds(31));
+            await harness.WakeAsync();
+            await WaitUntilAsync(
+                async () => await _countJobsForRuleAsync(ruleCId) == 1, "the Sync was never released");
+        }
+
+        await Fixture.ResetAsync();
+    }
+
+    private Task _waitForStateAsync(int ruleId, Job.JobState state) => WaitUntilAsync(async () =>
+    {
+        await using var context = Fixture.CreateContext();
+        return await context.Jobs.AnyAsync(j => j.FromRuleId == ruleId && j.State == state);
+    }, $"rule {ruleId} never had a job in the state {state}");
+
     private async Task _assertStatesStayAsync(int ruleId, params Job.JobState[] expected)
     {
         for (var end = DateTime.UtcNow.AddMilliseconds(500); DateTime.UtcNow < end; await Task.Delay(25))

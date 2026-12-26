@@ -62,14 +62,14 @@ public partial class HannibalServiceClient
         response.EnsureSuccessStatusCode();
     }
 
-    public async Task<List<RuleState>> GetRuleStatesAsync(CancellationToken cancellationToken)
+    public async Task<List<RuleStateDto>> GetRuleStatesAsync(CancellationToken cancellationToken)
     {
         var response = await _httpClient.GetAsync(
             $"/api/hannibal/v1/rule-states",
             cancellationToken);
         response.EnsureSuccessStatusCode();
         var content = await response.Content.ReadAsStringAsync(cancellationToken);
-        return JsonSerializer.Deserialize<List<RuleState>>(
+        return JsonSerializer.Deserialize<List<RuleStateDto>>(
             content, new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
     }
 }

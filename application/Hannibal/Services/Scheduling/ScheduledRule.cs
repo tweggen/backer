@@ -43,6 +43,11 @@ public enum ScheduleReason
     DependencySatisfied,
     
     /// <summary>
+    /// Another rule has brought new data to the source since the last job
+    /// </summary>
+    SourceChanged,
+
+    /// <summary>
     /// Manually triggered by user/admin
     /// </summary>
     ManualTrigger,

@@ -20,6 +20,10 @@ public class ScheduleCalculator
     // Default max age if MaxDestinationAge is not set
     private static readonly TimeSpan DefaultMaxAge = TimeSpan.FromDays(1);
 
+    // How long to wait after another rule has changed the source. Several changes in a
+    // row then cause one run.
+    internal static readonly TimeSpan SourceChangeDelay = TimeSpan.FromMinutes(5);
+
     public ScheduleCalculator(ILogger<ScheduleCalculator> logger)
     {
         _logger = logger;
@@ -48,6 +52,11 @@ public class ScheduleCalculator
                     ? rule.MaxDestinationAge
                     : DefaultMaxAge;
                 var nextTime = job.LastReported + maxAge;
+                if (HasSourceChanged(rule, job) && rule.SourceChangedAt + SourceChangeDelay < nextTime)
+                {
+                    nextTime = rule.SourceChangedAt.Value + SourceChangeDelay;
+                }
+
                 _logger.LogDebug(
                     "Rule {RuleId}: Last {State} at {LastReported}, next execution at {NextTime} (MaxAge: {MaxAge})",
                     rule.Id, job.State, job.LastReported, nextTime, maxAge);
@@ -88,6 +97,12 @@ public class ScheduleCalculator
     }
 
     /// <summary>
+    /// A job reads what is there when it starts. A failed one starts again, with a new
+    /// StartFrom, and while it runs nobody writes to its source.
+    /// </summary>
+    private static bool HasSourceChanged(Rule rule, Job job) => rule.SourceChangedAt > job.StartFrom;
+
+    /// <summary>
     /// Determine why a rule is being scheduled
     /// </summary>
     public ScheduleReason GetScheduleReason(Rule rule, RuleState? state)
@@ -99,7 +114,9 @@ public class ScheduleCalculator
         {
             case Job.JobState.DoneSuccess:
             case Job.JobState.DoneWithErrors:
-                return ScheduleReason.MaxAgeExpired;
+                return HasSourceChanged(rule, state.RecentJob)
+                    ? ScheduleReason.SourceChanged
+                    : ScheduleReason.MaxAgeExpired;
             
             case Job.JobState.DoneFailure:
                 return ScheduleReason.RetryAfterFailure;

@@ -18,6 +18,12 @@ public class JobCompletedEvent : SchedulerEvent
     public int JobId { get; set; }
     public int RuleId { get; set; }
     public Job.JobState FinalState { get; set; }
+
+    /// <summary>
+    /// The rules that read what the job has written. The scheduler knows them as well,
+    /// but not if the rule got another destination while the job was running.
+    /// </summary>
+    public IReadOnlyCollection<int> ReaderIds { get; set; } = [];
 }
 
 /// <summary>

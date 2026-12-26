@@ -14,12 +14,8 @@ namespace Hannibal.IntegrationTests;
 /// has a maximum age of a day, so a second job can only come from the request.
 /// </summary>
 [Collection(PostgresCollection.Name)]
-public class RunRuleTests : ApiIntegrationTestBase
+public class RunRuleTests : RuleTestBase
 {
-    private const string Password = "Passw0rd!";
-    private const string Owner = "run-rule-agent";
-    private const string V1 = "/api/hannibal/v1";
-
     public RunRuleTests(PostgresFixture fixture) : base(fixture)
     {
     }
@@ -230,122 +226,5 @@ public class RunRuleTests : ApiIntegrationTestBase
             var second = await (await _acquireAsync(client)).Content.ReadFromJsonAsync<Job>();
             second!.FromRuleId.Should().Be(readerId);
         });
-    }
-
-
-    private async Task _withSchedulerAsync(Func<HttpClient, string, Task> test)
-    {
-        await ArrangeAsync();
-        try
-        {
-            using var api = new BackerApiFactory(Fixture, SchedulerMode.Enabled);
-            var email = UniqueEmail("run-rule");
-            var token = await api.RegisterAndGetTokenAsync(email, Password);
-            using var client = api.CreateApiClient();
-            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
-            await using var context = Fixture.CreateContext();
-            var userId = await context.Users.Where(u => u.Email == email).Select(u => u.Id).SingleAsync();
-            await test(client, userId);
-        }
-        finally
-        {
-            await Fixture.ResetAsync();
-        }
-    }
-
-
-    private static Task<HttpResponseMessage> _runAsync(HttpClient client, int ruleId)
-        => client.PostAsync($"{V1}/rules/{ruleId}/run", null);
-
-
-    /// <summary>All paths are on one storage, so that rules can depend on each other.</summary>
-    private async Task<int> _addRuleAsync(HttpClient client, string userId, string from, string to)
-    {
-        await using var context = Fixture.CreateContext();
-        var storage = await context.Storages.FirstOrDefaultAsync(s => s.UserId == userId)
-                      ?? new Storage { UserId = userId, Technology = "local", UriSchema = "disk", IsActive = true };
-        var source = new Endpoint { Name = "from " + from, UserId = userId, Storage = storage, Path = from, IsActive = true };
-        var destination = new Endpoint { Name = "to " + to, UserId = userId, Storage = storage, Path = to, IsActive = true };
-        context.Endpoints.AddRange(source, destination);
-        await context.SaveChangesAsync();
-
-        // Through the Api, which tells the scheduler.
-        var response = await client.PostAsJsonAsync($"{V1}/rules", new Rule
-        {
-            Name = $"{from} to {to}", Comment = "", UserId = userId, Operation = Rule.RuleOperation.Copy,
-            SourceEndpointId = source.Id, DestinationEndpointId = destination.Id,
-            MaxDestinationAge = TimeSpan.FromDays(1), MinRetryTime = TimeSpan.FromDays(1)
-        });
-        response.EnsureSuccessStatusCode();
-        return (await response.Content.ReadFromJsonAsync<CreateRuleResult>())!.Id;
-    }
-
-
-    /// <summary>Waits for the rule's job, then reports it as an agent does.</summary>
-    private async Task _finishJobAsync(HttpClient client, int ruleId, Job.JobState finalState)
-    {
-        await _waitUntilAsync(async () => (await _statesAsync(ruleId)).Contains(Job.JobState.Ready), ruleId);
-        await _reportAsync(client, await _setStateAsync(ruleId, Job.JobState.Executing), finalState);
-    }
-
-
-    private static Task<HttpResponseMessage> _acquireAsync(HttpClient client)
-        => client.PostAsJsonAsync(
-            $"{V1}/acquireNextJob", new AcquireParams { Capabilities = "rclone", Owner = Owner, Networks = "" });
-
-
-    private static async Task _reportAsync(
-        HttpClient client, int jobId, Job.JobState finalState, bool terminal = true)
-    {
-        var response = await client.PostAsJsonAsync($"{V1}/reportJob", new JobStatus
-        {
-            JobId = jobId, Owner = Owner, State = finalState, Terminal = terminal
-        });
-        response.EnsureSuccessStatusCode();
-    }
-
-
-    private async Task<int> _setStateAsync(int ruleId, Job.JobState state)
-    {
-        await using var context = Fixture.CreateContext();
-        var job = await context.Jobs.SingleAsync(j => j.FromRuleId == ruleId && j.State == Job.JobState.Ready);
-        job.State = state;
-        job.Owner = Owner;
-        job.LastReported = DateTime.UtcNow;
-        await context.SaveChangesAsync();
-        return job.Id;
-    }
-
-
-    private async Task<List<Job.JobState>> _statesAsync(int ruleId)
-    {
-        await using var context = Fixture.CreateContext();
-        return await context.Jobs.Where(j => j.FromRuleId == ruleId)
-            .OrderBy(j => j.Id).Select(j => j.State).ToListAsync();
-    }
-
-
-    private Task _waitForJobsAsync(int ruleId, params Job.JobState[] expected)
-        => _waitUntilAsync(async () => (await _statesAsync(ruleId)).SequenceEqual(expected), ruleId);
-
-
-    private async Task _jobsStayAsync(int ruleId, params Job.JobState[] expected)
-    {
-        for (var end = DateTime.UtcNow.AddMilliseconds(700); DateTime.UtcNow < end; await Task.Delay(50))
-        {
-            (await _statesAsync(ruleId)).Should().Equal(expected);
-        }
-    }
-
-
-    private async Task _waitUntilAsync(Func<Task<bool>> condition, int ruleId)
-    {
-        for (var end = DateTime.UtcNow.AddSeconds(15); DateTime.UtcNow < end; await Task.Delay(20))
-        {
-            if (await condition()) return;
-        }
-
-        throw new TimeoutException(
-            $"The jobs of rule {ruleId} are: {string.Join(", ", await _statesAsync(ruleId))}");
     }
 }

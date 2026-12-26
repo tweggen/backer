@@ -30,11 +30,8 @@ public class RuleScheduler : BackgroundService, ISchedulerEventPublisher
     // Fast lookup: ruleId -> scheduled rule
     private readonly Dictionary<int, ScheduledRule> _scheduledRules = new();
 
-    // Dependency graph: ruleId -> rules that write to its source
-    private readonly Dictionary<int, HashSet<int>> _prerequisites = new();
-
-    // Reverse dependency graph: ruleId -> rules that read from its destination
-    private readonly Dictionary<int, HashSet<int>> _dependents = new();
+    // Who writes to the folders that others read. Replaced as a whole, never changed.
+    private volatile RuleDependencies _dependencies = new([]);
 
     // Event channel for external events
     private readonly Channel<SchedulerEvent> _eventChannel = Channel.CreateUnbounded<SchedulerEvent>();
@@ -218,77 +215,18 @@ public class RuleScheduler : BackgroundService, ISchedulerEventPublisher
     /// </summary>
     internal void BuildDependencyGraph(List<Rule> rules)
     {
-        var sources = rules.Where(r => r.SourceEndpoint != null)
-            .Select(r => (r.Id, Key: HannibalService.EndpointKey(r.SourceEndpoint))).ToList();
-        var destinations = rules.Where(r => r.DestinationEndpoint != null)
-            .Select(r => (r.Id, Key: HannibalService.EndpointKey(r.DestinationEndpoint))).ToList();
+        var before = _dependencies;
+        _dependencies = new RuleDependencies(rules);
 
-        lock (_queueLock)
+        foreach (var rule in rules)
         {
-            var before = new Dictionary<int, HashSet<int>>(_prerequisites);
-            _prerequisites.Clear();
-            _dependents.Clear();
-
-            foreach (var rule in rules)
+            var writers = _dependencies.WritersOf(rule.Id);
+            if (!writers.SetEquals(before.WritersOf(rule.Id)))
             {
-                _prerequisites[rule.Id] = new HashSet<int>();
-                _dependents[rule.Id] = new HashSet<int>();
+                _logger.LogInformation(
+                    "Dependency: Rule {RuleId} ({RuleName}) depends on rules [{Prerequisites}]",
+                    rule.Id, rule.Name, string.Join(", ", writers));
             }
-
-            // O(n^2) comparison of all rule pairs - fine for tens/hundreds of rules
-            foreach (var reader in sources)
-            {
-                foreach (var writer in destinations)
-                {
-                    if (reader.Id != writer.Id && HannibalService.PathsOverlap(reader.Key, writer.Key))
-                    {
-                        _prerequisites[reader.Id].Add(writer.Id);
-                        _dependents[writer.Id].Add(reader.Id);
-                    }
-                }
-            }
-
-            foreach (var rule in rules)
-            {
-                var prereqs = _prerequisites[rule.Id];
-                if (!prereqs.SetEquals(before.GetValueOrDefault(rule.Id, new HashSet<int>())))
-                {
-                    _logger.LogInformation(
-                        "Dependency: Rule {RuleId} ({RuleName}) depends on rules [{Prerequisites}]",
-                        rule.Id, rule.Name, string.Join(", ", prereqs));
-                }
-            }
-        }
-    }
-
-    /// <summary>
-    /// Is there a way from one rule to the other, along the rules that write to its source?
-    /// Two rules that depend on each other are part of a cycle.
-    /// </summary>
-    private bool DependsOn(int ruleId, int otherId)
-    {
-        lock (_queueLock)
-        {
-            var seen = new HashSet<int>();
-            var toVisit = new Stack<int>();
-            toVisit.Push(ruleId);
-            while (toVisit.TryPop(out var id))
-            {
-                foreach (var writer in _prerequisites.GetValueOrDefault(id, new HashSet<int>()))
-                {
-                    if (writer == otherId)
-                    {
-                        return true;
-                    }
-
-                    if (seen.Add(writer))
-                    {
-                        toVisit.Push(writer);
-                    }
-                }
-            }
-
-            return false;
         }
     }
 
@@ -310,7 +248,7 @@ public class RuleScheduler : BackgroundService, ISchedulerEventPublisher
                 return;
             }
 
-            foreach (var writerId in _prerequisites.GetValueOrDefault(rule.RuleId, new HashSet<int>()))
+            foreach (var writerId in _dependencies.WritersOf(rule.RuleId))
             {
                 if (due.TryGetValue(writerId, out var writer))
                 {
@@ -321,62 +259,37 @@ public class RuleScheduler : BackgroundService, ISchedulerEventPublisher
             ordered.Add(rule);
         }
 
-        lock (_queueLock)
-        {
-            dueRules.ForEach(Add);
-        }
-
+        dueRules.ForEach(Add);
         return ordered;
     }
 
     /// <summary>
     /// Which rules does this one have to wait for, because they write to its source?
-    /// None, if somebody asked for it or if it has waited for long enough. Then agents
-    /// still get its job only when nobody writes to its source any more.
+    /// None, if somebody asked for it. A Sync waits for as long as its source may be
+    /// incomplete, any other rule for a day at most. Then agents still get its job only
+    /// when nobody writes to its source any more.
     /// </summary>
     private async Task<List<int>> FindBlockingRulesAsync(
-        ScheduledRule due, HannibalContext context, CancellationToken cancellationToken)
+        ScheduledRule due, Rule rule, HannibalContext context, CancellationToken cancellationToken)
     {
         var now = _timeProvider.GetUtcNow().UtcDateTime;
-        int[] writers;
-        lock (_queueLock)
-        {
-            writers = _prerequisites.GetValueOrDefault(due.RuleId, new HashSet<int>()).ToArray();
-        }
+        var dependencies = _dependencies;
+        var writers = dependencies.WritersOf(due.RuleId).ToArray();
 
-        if (writers.Length == 0
-            || due.Reason == ScheduleReason.ManualTrigger
-            || now - due.WaitingSince >= MaxPrecedence)
+        if (writers.Length == 0 || due.Reason == ScheduleReason.ManualTrigger)
         {
             return new List<int>();
         }
 
-        /*
-         * From the database and not from our own record: a failed job may be waiting
-         * for its next attempt, and an agent may have taken up a silent one again.
-         * EndBy, because a job may wait for a computer that is switched off for weeks,
-         * or fail again and again.
-         */
-        var blocking = await context.Jobs
-            .Where(j => writers.Contains(j.FromRuleId) && j.EndBy > now
-                        && (j.State == Job.JobState.Preparing || j.State == Job.JobState.Ready
-                                                              || j.State == Job.JobState.Executing))
-            .Select(j => j.FromRuleId)
-            .Distinct()
-            .ToListAsync(cancellationToken);
+        var writingRules = await context.Rules.Where(r => writers.Contains(r.Id)).ToListAsync(cancellationToken);
+        var incomplete = RuleChain.IncompleteWriters(rule, writingRules, dependencies).Select(r => r.Id).ToList();
+        if (incomplete.Count > 0 || now - due.WaitingSince >= MaxPrecedence)
+        {
+            return incomplete;
+        }
 
-        /*
-         * A failed run may have left the folder incomplete, or the one before it. A silent
-         * agent's job has failed as well, but still has an owner. That one does not count:
-         * its computer may be switched off for weeks. Neither do rules in a cycle with this
-         * one: if both have failed, none of them would try again.
-         */
-        var writersOutsideCycle = writers.Where(id => !DependsOn(id, due.RuleId)).ToArray();
-        blocking.AddRange(await context.RuleStates
-            .Where(rs => writersOutsideCycle.Contains(rs.RuleId) && rs.RecentJob.EndBy > now
-                         && rs.RecentJob.State == Job.JobState.DoneFailure && rs.RecentJob.Owner == "")
-            .Select(rs => rs.RuleId)
-            .ToListAsync(cancellationToken));
+        var blocking = await RuleChain.FindActiveWritersAsync(
+            context, due.RuleId, dependencies, now, cancellationToken);
 
         /*
          * A writer that is due, but has to wait for its own writer, has no job yet.
@@ -386,7 +299,7 @@ public class RuleScheduler : BackgroundService, ISchedulerEventPublisher
         {
             blocking.AddRange(writers.Where(id =>
                 _scheduledRules.TryGetValue(id, out var writer) && writer.WaitingSince != null
-                                                                && !DependsOn(id, due.RuleId)));
+                                                                && !dependencies.DependsOn(id, due.RuleId)));
         }
 
         return blocking;
@@ -495,6 +408,18 @@ public class RuleScheduler : BackgroundService, ISchedulerEventPublisher
             using var scope = _serviceScopeFactory.CreateScope();
             var context = scope.ServiceProvider.GetRequiredService<HannibalContext>();
 
+            /*
+             * A job that writes to the source may fail at this very moment. Either we see
+             * that, or whoever records it sees the job that we create, and withdraws it.
+             */
+            await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
+            var userId = await context.Rules.Where(r => r.Id == ruleId).Select(r => r.UserId)
+                .FirstOrDefaultAsync(cancellationToken);
+            if (userId != null)
+            {
+                await RuleChain.LockAsync(context, userId, cancellationToken);
+            }
+
             var rule = await context.Rules
                 .Include(r => r.SourceEndpoint)
                 .Include(r => r.DestinationEndpoint)
@@ -519,10 +444,11 @@ public class RuleScheduler : BackgroundService, ISchedulerEventPublisher
                 return;
             }
 
-            var blocking = await FindBlockingRulesAsync(due, context, cancellationToken);
+            var blocking = await FindBlockingRulesAsync(due, rule, context, cancellationToken);
             if (blocking.Count > 0)
             {
-                _logger.LogInformation(
+                // It asks again every few seconds, possibly for weeks.
+                _logger.Log(due.WaitingSince == null ? LogLevel.Information : LogLevel.Debug,
                     "Rule {RuleId} ({RuleName}) deferred: rules [{Blocking}] write to its source",
                     ruleId, rule.Name, string.Join(", ", blocking));
                 ScheduleRule(ruleId, _timeProvider.GetUtcNow().UtcDateTime + DependencyDeferralDelay,
@@ -534,6 +460,10 @@ public class RuleScheduler : BackgroundService, ISchedulerEventPublisher
             if (_enableJobCreation)
             {
                 await CreateJobForRuleAsync(rule, state, context, cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
+
+                // Notify the owner's agents
+                await _hannibalHub.NotifyUserAsync(rule.UserId, "NewJobAvailable");
             }
             else
             {
@@ -624,9 +554,6 @@ public class RuleScheduler : BackgroundService, ISchedulerEventPublisher
         _logger.LogInformation(
             "Created job {JobId} for rule {RuleId} ({RuleName})",
             job.Id, rule.Id, rule.Name);
-
-        // Notify the owner's agents
-        await _hannibalHub.NotifyUserAsync(rule.UserId, "NewJobAvailable");
     }
 
     /// <summary>
@@ -648,17 +575,27 @@ public class RuleScheduler : BackgroundService, ISchedulerEventPublisher
         var lastAccepted = now - SilentJobTimeout;
         var silent = context.Jobs.Where(j => j.State == Job.JobState.Executing && j.LastReported < lastAccepted);
 
-        foreach (var job in await silent
-                     .Select(j => new { j.Id, j.UserId, j.FromRuleId })
+        foreach (var found in await silent
+                     .Select(j => new { j.Id, j.UserId })
                      .ToListAsync(cancellationToken))
         {
+            context.ChangeTracker.Clear();
+            await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
+            await RuleChain.LockAsync(context, found.UserId, cancellationToken);
+
             // Asks again, the agent may have reported in the meantime.
-            var failed = await silent.Where(j => j.Id == job.Id).ExecuteUpdateAsync(
-                s => s.SetProperty(j => j.State, Job.JobState.DoneFailure), cancellationToken);
-            if (failed == 0)
+            var job = await silent.Include(j => j.DestinationEndpoint)
+                .FirstOrDefaultAsync(j => j.Id == found.Id, cancellationToken);
+            if (job == null)
             {
                 continue;
             }
+
+            job.State = Job.JobState.DoneFailure;
+            var readers = await RuleChain.RecordEndAsync(
+                context, job, isComplete: false, hasChanged: false, now, cancellationToken);
+            await context.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
 
             _logger.LogInformation("Job {JobId} failed, its agent does not report any more", job.Id);
             await _hannibalHub.NotifyUserAsync(
@@ -668,7 +605,8 @@ public class RuleScheduler : BackgroundService, ISchedulerEventPublisher
             {
                 JobId = job.Id,
                 RuleId = job.FromRuleId,
-                FinalState = Job.JobState.DoneFailure
+                FinalState = Job.JobState.DoneFailure,
+                ReaderIds = readers
             });
         }
     }
@@ -749,7 +687,7 @@ public class RuleScheduler : BackgroundService, ISchedulerEventPublisher
 
         ScheduleRule(evt.RuleId, nextTime, reason);
 
-        RescheduleDependentRules(evt.RuleId);
+        RescheduleDependentRules(evt);
 
         // Wake up if the rule is ready now
         try { _wakeupSignal.Release(); }
@@ -760,11 +698,11 @@ public class RuleScheduler : BackgroundService, ISchedulerEventPublisher
     /// Looks again at the rules that read what the given rule has written. Those that are
     /// not due, or have to wait for somebody else, go back to the queue.
     /// </summary>
-    private void RescheduleDependentRules(int completedRuleId)
+    private void RescheduleDependentRules(JobCompletedEvent evt)
     {
         lock (_queueLock)
         {
-            foreach (var dependentId in _dependents.GetValueOrDefault(completedRuleId, new HashSet<int>()))
+            foreach (var dependentId in _dependencies.ReadersOf(evt.RuleId).Union(evt.ReaderIds))
             {
                 ScheduleRule(dependentId, _timeProvider.GetUtcNow().UtcDateTime, ScheduleReason.DependencySatisfied,
                     _scheduledRules.GetValueOrDefault(dependentId)?.WaitingSince);
@@ -854,11 +792,6 @@ public class RuleScheduler : BackgroundService, ISchedulerEventPublisher
     /// </summary>
     public Dictionary<int, HashSet<int>> GetDependencyGraph()
     {
-        lock (_queueLock)
-        {
-            return _prerequisites.ToDictionary(
-                kvp => kvp.Key,
-                kvp => new HashSet<int>(kvp.Value));
-        }
+        return _dependencies.Writers.ToDictionary(kvp => kvp.Key, kvp => new HashSet<int>(kvp.Value));
     }
 }

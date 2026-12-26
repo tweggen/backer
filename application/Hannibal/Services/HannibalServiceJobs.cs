@@ -101,13 +101,8 @@ public partial class HannibalService
     }
     
 
-    /**
-     * Whoever decides on the folders in use, or changes them, needs this lock: one
-     * after the other for each user, until the transaction ends.
-     */
-    private async Task _lockFoldersInUseAsync(CancellationToken cancellationToken)
-        => await _context.Database.ExecuteSqlAsync(
-            $"SELECT pg_advisory_xact_lock(hashtext({_currentUser!.Id}))", cancellationToken);
+    private Task _lockFoldersInUseAsync(CancellationToken cancellationToken)
+        => RuleChain.LockAsync(_context, _currentUser!.Id, cancellationToken);
 
 
     /**
@@ -385,6 +380,7 @@ public partial class HannibalService
         bool hasFinished = false;
         int? ruleId = null;
         Job.JobState? finalState = null;
+        IReadOnlyCollection<int> readerIds = [];
         
         await _obtainUser();
 
@@ -410,17 +406,24 @@ public partial class HannibalService
                                                         && later.State != Job.JobState.Ready)),
                 cancellationToken);
 
+        bool hasLostSource = job is { State: Job.JobState.DoneFailure }
+                             && await RuleChain.HasLostSourceAsync(_context, job, cancellationToken);
+
         if (job is { State: Job.JobState.DoneFailure } && jobStatus.State == Job.JobState.Executing)
         {
             /*
              * Meanwhile another job may have got the folders. Two would then work on
              * them, so this transfer has to stop: the agent does that when it gets -1.
+             * So does a Sync if its source has become incomplete.
              */
             var mapStates = await _gatherEndpointAccess(_currentUser.Id);
-            if (!_mayUseSourceEndpoint(job.SourceEndpoint, mapStates)
+            if (hasLostSource
+                || !_mayUseSourceEndpoint(job.SourceEndpoint, mapStates)
                 || !_mayUseDestinationEndpoint(job.DestinationEndpoint, mapStates))
             {
-                _logger.LogWarning("job {jobId} cannot continue, its folders are in use by now", jobStatus.JobId);
+                _logger.LogWarning(
+                    "job {jobId} cannot continue, its folders are in use by now or its source is incomplete",
+                    jobStatus.JobId);
                 job = null;
             }
         }
@@ -437,7 +440,8 @@ public partial class HannibalService
                     break;
                 
                 case Job.JobState.DoneFailure:
-                    if (jobStatus.Terminal)
+                    // Without its source, the next attempt is up to the scheduler, which holds it back.
+                    if (jobStatus.Terminal || hasLostSource)
                     {
                         /*
                          * Gate E AC8 (plan-git-repo-storage.md): a tripped
@@ -498,7 +502,16 @@ public partial class HannibalService
                     finalState = Job.JobState.Cancelled;
                     break;
             }
-            
+
+            if (hasFinished)
+            {
+                readerIds = await RuleChain.RecordEndAsync(
+                    _context, job,
+                    isComplete: finalState is Job.JobState.DoneSuccess or Job.JobState.DoneWithErrors,
+                    hasChanged: jobStatus.Changed ?? false,
+                    DateTime.UtcNow, cancellationToken);
+            }
+
             await _context.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
 
@@ -533,7 +546,8 @@ public partial class HannibalService
                 {
                     JobId = jobStatus.JobId,
                     RuleId = ruleId.Value,
-                    FinalState = finalState.Value
+                    FinalState = finalState.Value,
+                    ReaderIds = readerIds
                 });
             }
         }

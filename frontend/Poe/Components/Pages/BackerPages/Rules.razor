@@ -1,6 +1,7 @@
 @page "/backer/rules"
 @using Hannibal.Client
 @using Hannibal.Models
+@using Hannibal.Services.Scheduling
 @using Microsoft.AspNetCore.Authorization
 @using Microsoft.AspNetCore.Identity
 @inject IHannibalServiceClient HannibalServiceClient
@@ -30,6 +31,7 @@
             <li><strong>Min Retry Time</strong> — Minimum wait time between retry attempts if a backup fails (in seconds).</li>
             <li><strong>Daily Trigger Time</strong> — Preferred time of day to run backups (seconds from midnight, e.g., 7200 = 2:00 AM).</li>
             <li><strong>Run now</strong> — Starts a job for this one rule at once, for example to repeat a test. If another rule is still writing to its source, the job starts after that one.</li>
+            <li><strong>Rules that build on each other</strong> — If a rule reads what another one writes, it runs a few minutes after that one has changed something, without waiting for its maximum age. If the other one did not finish, a <em>Sync</em> is held back until it has, because it would delete files that are only missing.</li>
         </ul>
         <p class="mt-2 mb-0"><em>Tip: Set Max Destination Age to 86400 (24 hours) for daily backups, or 3600 (1 hour) for hourly backups.</em></p>
     }
@@ -141,7 +143,7 @@ else
                     <div class="rule-card-footer">
                         <div class="rule-card-status">
                             @{
-                                var cardStatus = _ruleStates.TryGetValue(ru.Id, out var cardRs) 
+                                var cardStatus = _ruleStates.TryGetValue(ru.Id, out var cardRs) && cardRs.ExpiredAfter != null
                                     ? (cardRs.ExpiredAfter > DateTime.UtcNow ? "Active" : "Expired") 
                                     : "Unknown";
                                 var cardBadgeClass = cardStatus == "Active" ? "bg-success" : (cardStatus == "Expired" ? "bg-warning" : "bg-secondary");
@@ -153,6 +155,10 @@ else
                             <span>Retry: @FormatDuration(ru.MinRetryTime)</span>
                             <span>Daily: @FormatTimeOfDay(ru.DailyTriggerTime)</span>
                         </div>
+                        @if (cardRs != null && _runRuleId != ru.Id)
+                        {
+                            <div class="rule-card-comment">@_describeNextRun(cardRs)</div>
+                        }
                         @if (!string.IsNullOrWhiteSpace(ru.Comment))
                         {
                             <div class="rule-card-comment">@ru.Comment</div>
@@ -330,7 +336,7 @@ else
 
 @code {
     private List<Hannibal.Models.Rule>? _listRules = null;
-    private Dictionary<int, RuleState> _ruleStates = new();
+    private Dictionary<int, RuleStateDto> _ruleStates = new();
     private List<Hannibal.Models.Endpoint>? _listEndpoints = null;
     private IdentityUser? _user = null;
     private bool _showRulesDetails = false;
@@ -382,6 +388,35 @@ else
     }
 
     /// <summary>
+    /// When and why the rule runs next, or what keeps it from running
+    /// </summary>
+    private string _describeNextRun(RuleStateDto state)
+    {
+        var others = string.Join(", ", state.WaitsFor.Select(name => $"“{name}”"));
+        if (state.IsHeldBack)
+        {
+            return $"⏸ Held back: the last job of {others} did not finish, so files may be missing in the source, "
+                   + "and this Sync would delete them at the destination. "
+                   + $"It runs again after {others} has succeeded. “Run now” starts it anyway.";
+        }
+
+        if (state.NextRun == null)
+        {
+            return "A job is waiting or running.";
+        }
+
+        var remaining = state.NextRun.Value - DateTime.UtcNow;
+        var when = remaining > TimeSpan.Zero ? "in " + FormatDuration(remaining) : "now";
+        return state switch
+        {
+            { WaitsFor.Count: > 0 } => $"Due, but waits for {others}, which writes to its source.",
+            { Reason: ScheduleReason.SourceChanged } => $"Another rule has changed the source. Next run: {when}.",
+            { Reason: ScheduleReason.RetryAfterFailure } => $"The last job failed. Next try: {when}.",
+            _ => $"Next run: {when}."
+        };
+    }
+
+    /// <summary>
     /// Format a TimeSpan as time of day (e.g., "2:00 AM", "6:00 PM")
     /// </summary>
     private string FormatTimeOfDay(TimeSpan time)
@@ -405,14 +440,6 @@ else
         {
             await HannibalServiceClient.UpdateJobsOperationAsync(Hannibal.Models.Rule.RuleOperation.Nop, CancellationToken.None);
             await _reloadRulePage(CancellationToken.None);
-
-            // Reload rule states
-            var states = await HannibalServiceClient.GetRuleStatesAsync(CancellationToken.None);
-            _ruleStates.Clear();
-            foreach (var state in states)
-            {
-                _ruleStates[state.RuleId] = state;
-            }
 
             _showSuspendModal = false;
         }
@@ -496,6 +523,8 @@ else
                 new RuleFilter {},
                 CancellationToken.None)
         );
+        _ruleStates = (await HannibalServiceClient.GetRuleStatesAsync(CancellationToken.None))
+            .ToDictionary(state => state.RuleId);
     }
     
 
@@ -676,13 +705,6 @@ else
             _newRule.DestinationEndpointId = _newDestinationEndpointId;
     
             await _reloadRulePage(CancellationToken.None);
-    
-            // Load rule states
-            var states = await HannibalServiceClient.GetRuleStatesAsync(CancellationToken.None);
-            foreach (var state in states)
-            {
-                _ruleStates[state.RuleId] = state;
-            }
         }
         catch (Exception e)
         {
