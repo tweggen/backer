@@ -40,10 +40,10 @@ For this repository specifically:
   `BackerAgent.IntegrationTests` (`GitJobAbortTests`, `GitJobShutdownTests` — each reports "the
   stub git process … never started"), and `AC8_LongRunningGitJob_SurvivesThe120sServerTimeout_ViaHeartbeat`
   in `Backer.E2ETests`. Those five are Windows-only by construction, not broken code. Green
-  otherwise; all seven suites measured on Linux 2026-12-25 against a local PostgreSQL:
-  `Hannibal.Tests` 162 of 164, `WorkerRClone.Tests` 53 of 54 (the opt-in OneDrive check skips),
-  `Tools.Tests` 9 of 9, `WorkerGit.Tests` 28 of 30 (one skips), `Hannibal.IntegrationTests` 174
-  of 174, `BackerAgent.IntegrationTests` 54 of 57, `Backer.E2ETests` 10 of 11. `Hannibal.IntegrationTests`
+  otherwise; all seven suites measured on Linux 2026-12-26 against a local PostgreSQL:
+  `Hannibal.Tests` 168 of 170, `WorkerRClone.Tests` 53 of 54 (the opt-in OneDrive check skips),
+  `Tools.Tests` 9 of 9, `WorkerGit.Tests` 28 of 30 (one skips), `Hannibal.IntegrationTests` 188
+  of 188, `BackerAgent.IntegrationTests` 54 of 57, `Backer.E2ETests` 10 of 11. `Hannibal.IntegrationTests`
   and `Backer.E2ETests` skip cleanly with no PostgreSQL — a fully skipped suite also exits 0, so
   confirm they ran before calling integration coverage green.
 - **No CI.** There is no `.github/`, so nothing checks a PR and `NASSAU-PROCESS.md` §9's CI
@@ -202,7 +202,10 @@ dotnet publish YourBacker\YourBacker.csproj  -c Release -r win-x64
     rclone gets, are in `LocalStorage` (`application/Hannibal/Models/`), used by server, Poe and agent.
     Only agents with the capability `local-base-path` get jobs with a base path
 - **Endpoint**: A specific path within a Storage, relative to the base path of a local one
-- **RuleScheduler**: Event-driven scheduler that creates Jobs from Rules
+- **RuleScheduler**: Event-driven scheduler that creates Jobs from Rules. A rule gets no job while
+  another rule that writes to its source has one that runs, or that has waited for less than a day
+  (`Job.EndBy`). Of rules that are due together, the writer comes first. "Run now" waits for running
+  jobs only. `HannibalService.EndpointKey` decides whether two endpoints overlap
 
 ## Authentication
 

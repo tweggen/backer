@@ -356,94 +356,389 @@ public class SchedulerDeterminismTests : ApiIntegrationTestBase
     }
 
     // ------------------------------------------------------------------
-    // AC6 - anti-starvation and dependency-deferral paths
+    // AC6 and BAK-100 - rules that read what others write
     // ------------------------------------------------------------------
 
     /// <summary>
-    /// AC6 (anti-starvation half): a rule deferred by an active prerequisite
-    /// must not create a job while the prerequisite is active. This test
-    /// also pins an actual-behaviour finding: <c>ProcessReadyRulesAsync</c>
-    /// removes a ready rule's <see cref="ScheduledRule"/> entry from
-    /// <c>_scheduledRules</c> (RuleScheduler.cs:434) *before* calling
-    /// <c>ProcessRuleAsync</c>, which is the only caller of
-    /// <c>AreDependenciesSatisfied</c> (RuleScheduler.cs:485). Because that
-    /// method's <c>DependencyDeferredSince</c> stamp and anti-starvation
-    /// escalation (RuleScheduler.cs:336-364) are gated behind
-    /// <c>_scheduledRules.TryGetValue(ruleId, ...)</c>, and the entry was
-    /// just removed, that lookup always misses on the only call path that
-    /// reaches it - <c>DependencyDeferredSince</c> is never stamped and the
-    /// anti-starvation block never engages, no matter how long a rule stays
-    /// deferred. That is pinned here (well past 2 x MaxDestinationAge, the
-    /// documented threshold) rather than "fixed": the task is a seam
-    /// injection, and changing scheduling semantics is explicitly out of
-    /// scope. See the final report for the write-up.
+    /// A transfer that runs blocks the rules that read its destination as long as it
+    /// runs, however long that is.
     /// </summary>
     [SkippableFact]
-    public async Task AC6_AntiStarvation_DeferredRuleWithActiveUpstream_NeverCreatesJob()
+    public async Task RunningUpstreamJob_BlocksItsDependant_WithoutLimit()
     {
-        Fixture.SkipIfUnavailable();
-        await Fixture.ResetAsync();
-
-        var userId = $"ac6a-user-{Guid.NewGuid():N}";
-        var maxAge = TimeSpan.FromSeconds(2); // anti-starvation threshold = 2 x this = 4s
         var t0 = DateTime.UtcNow;
-
-        int ruleAId, ruleCId;
-        await using (var context = Fixture.CreateContext())
-        {
-            var (ruleA, ruleC) = _buildDependentRulePair(context, userId, "ac6a", maxAge);
-            context.Rules.AddRange(ruleA, ruleC);
-            await context.SaveChangesAsync();
-
-            var jobA = _buildJob(userId, "ac6a-upstream", ruleA, ruleA.SourceEndpoint, ruleA.DestinationEndpoint,
-                Job.JobState.Executing, owner: "busy-agent", lastReported: t0);
-            context.Jobs.Add(jobA);
-            context.RuleStates.Add(new RuleState { Rule = ruleA, RecentJob = jobA, ExpiredAfter = t0 + maxAge });
-            // ruleC has no RuleState: a fresh rule, InitialSchedule = ready immediately.
-            await context.SaveChangesAsync();
-            ruleAId = ruleA.Id;
-            ruleCId = ruleC.Id;
-        }
+        var (_, ruleCId, _) = await _seedPairAsync(t0, Job.JobState.Executing);
 
         await using (var harness = CreateHarness(t0))
         {
             await harness.StartAsync();
-            await WaitUntilAsync(
-                () => Task.FromResult(harness.Scheduler.GetDependencyGraph().ContainsKey(ruleCId)
-                                       && harness.Scheduler.GetDependencyGraph()[ruleCId].Contains(ruleAId)),
-                "RuleScheduler never built the A->C dependency");
-
-            // C is ready immediately (InitialSchedule) but deferred because A is
-            // active; confirm it does not create a job on the very first pass.
             await _assertJobCountStaysAsync(ruleCId, expected: 0, window: TimeSpan.FromMilliseconds(500));
 
-            // Jump the fake clock well past the anti-starvation threshold and
-            // force another pass. A's agent is alive and has just reported.
-            await using (var context = Fixture.CreateContext())
-            {
-                await context.Jobs.ExecuteUpdateAsync(
-                    s => s.SetProperty(j => j.LastReported, t0 + TimeSpan.FromMinutes(10)));
-            }
-
-            harness.Clock.Advance(TimeSpan.FromMinutes(10));
+            // Its agent is alive and has just reported.
+            await _updateJobsAsync(s => s.SetProperty(j => j.LastReported, t0.AddDays(3)));
+            harness.Clock.Advance(TimeSpan.FromDays(3));
             await harness.WakeAsync();
 
-            await _assertJobCountStaysAsync(ruleCId, expected: 0, window: TimeSpan.FromSeconds(2));
-            harness.Scheduler.GetStarvationBlockedRules().Should().BeEmpty(
-                "the anti-starvation escalation is unreachable given the current removal-before-check " +
-                "ordering in ProcessReadyRulesAsync - see the test's doc comment");
+            await _assertJobCountStaysAsync(ruleCId, expected: 0, window: TimeSpan.FromSeconds(1));
         }
 
         await Fixture.ResetAsync();
     }
 
     /// <summary>
+    /// A job that waits for a computer that is switched off blocks for one day from its
+    /// creation. A failed attempt in between does not start the day again.
+    /// </summary>
+    [SkippableFact]
+    public async Task WaitingUpstreamJob_BlocksItsDependant_ForOneDay_AlsoAfterAFailedAttempt()
+    {
+        var t0 = DateTime.UtcNow;
+        Fixture.SkipIfUnavailable();
+        await Fixture.ResetAsync();
+
+        int ruleAId, ruleCId;
+        await using (var context = Fixture.CreateContext())
+        {
+            var (ruleA, ruleC) = _buildDependentRulePair(context, "waiting-user", "waiting", TimeSpan.FromDays(7));
+            context.Rules.AddRange(ruleA, ruleC);
+            await context.SaveChangesAsync();
+            (ruleAId, ruleCId) = (ruleA.Id, ruleC.Id);
+        }
+
+        await using (var harness = CreateHarness(t0))
+        {
+            // Both are due. The job is the one that the scheduler itself creates.
+            await harness.StartAsync();
+            await WaitUntilAsync(async () => await _countJobsForRuleAsync(ruleAId) == 1, "the writer got no job");
+
+            harness.Clock.Advance(TimeSpan.FromHours(23));
+            await _updateJobsAsync(s => s.SetProperty(j => j.LastReported, t0.AddHours(23)));
+            await harness.Scheduler.PublishEventAsync(new JobCompletedEvent
+            {
+                RuleId = ruleAId, FinalState = Job.JobState.DoneFailure
+            });
+            await _assertJobCountStaysAsync(ruleCId, expected: 0, window: TimeSpan.FromMilliseconds(500));
+
+            harness.Clock.Advance(TimeSpan.FromMinutes(61));
+            await harness.WakeAsync();
+            await WaitUntilAsync(
+                async () => await _countJobsForRuleAsync(ruleCId) == 1, "the waiting job blocks for more than a day");
+            (await _countJobsForRuleAsync(ruleAId)).Should().Be(1);
+        }
+
+        await Fixture.ResetAsync();
+    }
+
+    /// <summary>
+    /// "Run now" does not wait for a job that itself only waits, but still for a running
+    /// one. It remembers that somebody asked: once the running job has failed and waits
+    /// for its next attempt, the rule starts.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(Job.JobState.Ready)]
+    [InlineData(Job.JobState.Executing)]
+    public async Task RunNow_WaitsOnlyForARunningUpstreamJob(Job.JobState upstream)
+    {
+        var t0 = DateTime.UtcNow;
+        var (ruleAId, ruleCId, jobAId) = await _seedPairAsync(t0, upstream);
+
+        await using (var harness = CreateHarness(t0))
+        {
+            await harness.StartAsync();
+            await _assertJobCountStaysAsync(ruleCId, expected: 0, window: TimeSpan.FromMilliseconds(300));
+
+            await harness.Scheduler.PublishEventAsync(new ManualTriggerEvent { RuleId = ruleCId });
+
+            if (upstream == Job.JobState.Executing)
+            {
+                await _assertJobCountStaysAsync(ruleCId, expected: 0, window: TimeSpan.FromMilliseconds(500));
+                await _updateJobsAsync(s => s.SetProperty(j => j.State, Job.JobState.Ready));
+                await harness.Scheduler.PublishEventAsync(new JobCompletedEvent
+                {
+                    JobId = jobAId, RuleId = ruleAId, FinalState = Job.JobState.DoneFailure
+                });
+            }
+
+            await WaitUntilAsync(async () => await _countJobsForRuleAsync(ruleCId) == 1, "\"Run now\" had no effect");
+        }
+
+        await Fixture.ResetAsync();
+    }
+
+    /// <summary>
+    /// The scheduler looks at the jobs themselves. An agent can take up a job again that
+    /// was failed for its silence, and a failed job goes back to waiting.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(Job.JobState.Executing)]
+    [InlineData(Job.JobState.Ready)]
+    public async Task UpstreamJobThatBecomesActiveAgain_BlocksItsDependant(Job.JobState active)
+    {
+        var t0 = DateTime.UtcNow;
+        var (ruleAId, ruleCId, _) = await _seedPairAsync(t0, Job.JobState.DoneFailure, dependantIsDue: false);
+
+        await using (var harness = CreateHarness(t0))
+        {
+            await harness.StartAsync();
+            await WaitUntilAsync(
+                () => Task.FromResult(harness.Scheduler.GetDependencyGraph().ContainsKey(ruleCId)),
+                "RuleScheduler never finished initializing");
+
+            await _updateJobsAsync(
+                s => s.SetProperty(j => j.State, active).SetProperty(j => j.LastReported, t0.AddHours(1)), ruleAId);
+            harness.Clock.Advance(TimeSpan.FromHours(1));
+            await harness.WakeAsync();
+            await _assertJobCountStaysAsync(ruleCId, expected: 1, window: TimeSpan.FromSeconds(1));
+
+            await _updateJobsAsync(s => s.SetProperty(j => j.State, Job.JobState.DoneSuccess), ruleAId);
+            harness.Clock.Advance(TimeSpan.FromMinutes(1));
+            await harness.WakeAsync();
+            await WaitUntilAsync(async () => await _countJobsForRuleAsync(ruleCId) == 2, "the rule was never freed");
+        }
+
+        await Fixture.ResetAsync();
+    }
+
+    /// <summary>
+    /// Three rules in a row are due at the same moment, the last one first in the
+    /// database. Each gets its job when the one before it is done, and the third does
+    /// not start while the second still waits for the first.
+    /// </summary>
+    [SkippableFact]
+    public async Task RulesDueTogether_StartWriterFirst()
+    {
+        Fixture.SkipIfUnavailable();
+        await Fixture.ResetAsync();
+
+        var t0 = DateTime.UtcNow;
+        var ids = new int[3];
+        await using (var context = Fixture.CreateContext())
+        {
+            var storages = Enumerable.Range(0, 4).Select(_ => _addStorage(context, "chain-user")).ToArray();
+            for (var i = 2; i >= 0; i--)
+            {
+                var rule = _addRule(context, "chain-user", (storages[i], "data"), (storages[i + 1], "/data/"));
+                await context.SaveChangesAsync();
+                ids[i] = rule.Id;
+            }
+        }
+
+        await using (var harness = CreateHarness(t0))
+        {
+            await harness.StartAsync();
+
+            for (var i = 0; i < 3; i++)
+            {
+                var ruleId = ids[i];
+                await WaitUntilAsync(async () => await _countJobsForRuleAsync(ruleId) == 1, $"rule {i} got no job");
+
+                // Also after the 30 seconds after which waiting rules are looked at again.
+                harness.Clock.Advance(TimeSpan.FromSeconds(31));
+                await harness.WakeAsync();
+                for (var later = i + 1; later < 3; later++)
+                {
+                    await _assertJobCountStaysAsync(ids[later], expected: 0, window: TimeSpan.FromMilliseconds(500));
+                }
+
+                var now = harness.Clock.GetUtcNow().UtcDateTime;
+                await _updateJobsAsync(
+                    s => s.SetProperty(j => j.State, Job.JobState.DoneSuccess).SetProperty(j => j.LastReported, now),
+                    ruleId);
+                await harness.Scheduler.PublishEventAsync(new JobCompletedEvent
+                {
+                    RuleId = ruleId, FinalState = Job.JobState.DoneSuccess
+                });
+            }
+        }
+
+        await Fixture.ResetAsync();
+    }
+
+    /// <summary>
+    /// Two rules that copy in both directions must not wait for each other: while a third
+    /// one writes to the source of the first, the second runs.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RulesInACycle_DoNotWaitForEachOther(bool backComesFirst)
+    {
+        Fixture.SkipIfUnavailable();
+        await Fixture.ResetAsync();
+
+        var t0 = DateTime.UtcNow;
+        int thereId, backId;
+        await using (var context = Fixture.CreateContext())
+        {
+            var (outside, a, b) = (_addStorage(context, "cycle-user"), _addStorage(context, "cycle-user"),
+                _addStorage(context, "cycle-user"));
+            Rule there = null!, back = null!;
+            foreach (var isBack in new[] { backComesFirst, !backComesFirst })
+            {
+                if (isBack) back = _addRule(context, "cycle-user", (b, "data"), (a, "data/back"));
+                else there = _addRule(context, "cycle-user", (a, "data"), (b, "data"));
+                await context.SaveChangesAsync();
+            }
+
+            var feeder = _addRule(context, "cycle-user", (outside, ""), (a, "data/new"));
+            context.Jobs.Add(_buildJob("cycle-user", "feeder", feeder, feeder.SourceEndpoint, feeder.DestinationEndpoint,
+                Job.JobState.Executing, owner: "busy-agent", lastReported: t0));
+            await context.SaveChangesAsync();
+            (thereId, backId) = (there.Id, back.Id);
+        }
+
+        await using (var harness = CreateHarness(t0))
+        {
+            await harness.StartAsync();
+            await WaitUntilAsync(
+                async () => await _countJobsForRuleAsync(backId) == 1, "the cycle blocks itself");
+            await _assertJobCountStaysAsync(thereId, expected: 0, window: TimeSpan.FromMilliseconds(300));
+        }
+
+        await Fixture.ResetAsync();
+    }
+
+    /// <summary>
+    /// An endpoint can change without any event, for example by an import. Both ways
+    /// count: a rule that now reads what another one writes, and one that no longer does.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData("elsewhere", "data", true)]
+    [InlineData("data", "elsewhere", false)]
+    public async Task ChangedEndpoint_ChangesWhoWaitsForWhom(string before, string after, bool waits)
+    {
+        Fixture.SkipIfUnavailable();
+        await Fixture.ResetAsync();
+
+        var t0 = DateTime.UtcNow;
+        int readerId;
+        await using (var context = Fixture.CreateContext())
+        {
+            var (a, b, c) = (_addStorage(context, "move-user"), _addStorage(context, "move-user"),
+                _addStorage(context, "move-user"));
+            var writer = _addRule(context, "move-user", (a, "data"), (b, "data"));
+            var writing = _buildJob("move-user", "writer", writer, writer.SourceEndpoint, writer.DestinationEndpoint,
+                Job.JobState.Executing, owner: "busy-agent", lastReported: t0);
+            var reader = _addRule(context, "move-user", (b, before), (c, "data"));
+            var last = _buildJob("move-user", "reader", reader, reader.SourceEndpoint, reader.DestinationEndpoint,
+                Job.JobState.DoneSuccess, owner: "", lastReported: t0);
+            context.Jobs.AddRange(writing, last);
+            context.RuleStates.AddRange(
+                new RuleState { Rule = writer, RecentJob = writing, ExpiredAfter = t0 },
+                new RuleState { Rule = reader, RecentJob = last, ExpiredAfter = t0 });
+            await context.SaveChangesAsync();
+            readerId = reader.Id;
+        }
+
+        await using (var harness = CreateHarness(t0))
+        {
+            await harness.StartAsync();
+            await WaitUntilAsync(
+                () => Task.FromResult(harness.Scheduler.GetDependencyGraph().ContainsKey(readerId)),
+                "RuleScheduler never finished initializing");
+
+            await using (var context = Fixture.CreateContext())
+            {
+                await context.Endpoints.Where(e => e.Path == before && e.Storage.UserId == "move-user"
+                                                   && context.Rules.Any(r => r.Id == readerId && r.SourceEndpointId == e.Id))
+                    .ExecuteUpdateAsync(s => s.SetProperty(e => e.Path, after));
+            }
+
+            await _updateJobsAsync(s => s.SetProperty(j => j.LastReported, t0.AddDays(2)), exceptRuleId: readerId);
+            harness.Clock.Advance(TimeSpan.FromDays(2));
+            await harness.WakeAsync();
+
+            if (waits)
+            {
+                await _assertJobCountStaysAsync(readerId, expected: 1, window: TimeSpan.FromSeconds(1));
+            }
+            else
+            {
+                await WaitUntilAsync(
+                    async () => await _countJobsForRuleAsync(readerId) == 2, "the rule still waits for the old folder");
+            }
+        }
+
+        await Fixture.ResetAsync();
+    }
+
+    /// <summary>
+    /// Rule C reads what rule A writes. A's most recent job is in the given state, and C
+    /// has either never run or has just done so.
+    /// </summary>
+    private async Task<(int RuleAId, int RuleCId, int JobAId)> _seedPairAsync(
+        DateTime t0, Job.JobState upstream, bool dependantIsDue = true)
+    {
+        Fixture.SkipIfUnavailable();
+        await Fixture.ResetAsync();
+
+        await using var context = Fixture.CreateContext();
+        var (ruleA, ruleC) = _buildDependentRulePair(context, "pair-user", "pair", TimeSpan.FromMinutes(30));
+        ruleA.MinRetryTime = TimeSpan.FromDays(30);
+        context.Rules.AddRange(ruleA, ruleC);
+
+        var jobA = _buildJob("pair-user", "pair-upstream", ruleA, ruleA.SourceEndpoint, ruleA.DestinationEndpoint,
+            upstream, owner: upstream == Job.JobState.Executing ? "busy-agent" : "", lastReported: t0);
+        context.Jobs.Add(jobA);
+        context.RuleStates.Add(new RuleState { Rule = ruleA, RecentJob = jobA, ExpiredAfter = t0 });
+
+        if (!dependantIsDue)
+        {
+            var jobC = _buildJob("pair-user", "pair-dependant", ruleC, ruleC.SourceEndpoint, ruleC.DestinationEndpoint,
+                Job.JobState.DoneSuccess, owner: "", lastReported: t0);
+            context.Jobs.Add(jobC);
+            context.RuleStates.Add(new RuleState { Rule = ruleC, RecentJob = jobC, ExpiredAfter = t0 });
+        }
+
+        await context.SaveChangesAsync();
+        return (ruleA.Id, ruleC.Id, jobA.Id);
+    }
+
+    private async Task _updateJobsAsync(
+        System.Linq.Expressions.Expression<Func<Microsoft.EntityFrameworkCore.Query.SetPropertyCalls<Job>,
+            Microsoft.EntityFrameworkCore.Query.SetPropertyCalls<Job>>> change,
+        int? onlyRuleId = null, int? exceptRuleId = null)
+    {
+        await using var context = Fixture.CreateContext();
+        await context.Jobs
+            .Where(j => (onlyRuleId == null || j.FromRuleId == onlyRuleId)
+                        && (exceptRuleId == null || j.FromRuleId != exceptRuleId))
+            .ExecuteUpdateAsync(change);
+    }
+
+    private static Storage _addStorage(HannibalContext context, string userId)
+    {
+        var storage = new Storage
+        {
+            UserId = userId, Technology = "local", UriSchema = $"s-{Guid.NewGuid():N}", IsActive = true
+        };
+        context.Storages.Add(storage);
+        return storage;
+    }
+
+    private static Rule _addRule(
+        HannibalContext context, string userId, (Storage Storage, string Path) source, (Storage Storage, string Path) destination)
+    {
+        Endpoint EndpointOf((Storage Storage, string Path) at) => new()
+        {
+            Name = $"ep-{Guid.NewGuid():N}", UserId = userId, Storage = at.Storage, Path = at.Path, IsActive = true
+        };
+
+        var rule = new Rule
+        {
+            Name = $"rule-{Guid.NewGuid():N}", UserId = userId, Operation = Rule.RuleOperation.Copy,
+            SourceEndpoint = EndpointOf(source), DestinationEndpoint = EndpointOf(destination),
+            MaxDestinationAge = TimeSpan.FromDays(1), MinRetryTime = TimeSpan.FromMinutes(10)
+        };
+        context.Rules.Add(rule);
+        return rule;
+    }
+
+    /// <summary>
     /// AC6 (dependency-satisfied half): a dependent rule schedules - and
     /// gets a job - once its prerequisite's job completes
-    /// (<c>RescheduleDependentRules</c>, RuleScheduler.cs:770, reached from
-    /// <c>HandleJobCompletedAsync</c>). Unlike the anti-starvation half
-    /// above, this path does not go through <c>AreDependenciesSatisfied</c>'s
-    /// broken stamping and works exactly as designed.
+    /// (<c>RescheduleDependentRules</c>, reached from
+    /// <c>HandleJobCompletedAsync</c>).
     /// </summary>
     [SkippableFact]
     public async Task AC6_DependencySatisfied_DependentRuleSchedulesAfterPrerequisiteCompletes()
@@ -485,6 +780,7 @@ public class SchedulerDeterminismTests : ApiIntegrationTestBase
             // anyway.
             await _assertJobCountStaysAsync(ruleCId, expected: 0, window: TimeSpan.FromMilliseconds(500));
 
+            await _updateJobsAsync(s => s.SetProperty(j => j.State, Job.JobState.DoneSuccess), ruleAId);
             await harness.Scheduler.PublishEventAsync(new JobCompletedEvent
             {
                 JobId = jobAId, RuleId = ruleAId, FinalState = Job.JobState.DoneSuccess
@@ -619,7 +915,8 @@ public class SchedulerDeterminismTests : ApiIntegrationTestBase
         public Task StartAsync() => Scheduler.StartAsync(_cts.Token);
 
         /// <summary>Wakes the background loop's semaphore without waiting on a real timer - a no-op event.</summary>
-        public Task WakeAsync() => Scheduler.PublishEventAsync(new EndpointUpdatedEvent());
+        public Task WakeAsync() => Scheduler.PublishEventAsync(
+            new RuleChangedEvent { RuleId = 0, ChangeType = RuleChangeType.Deleted });
 
         public async ValueTask DisposeAsync()
         {

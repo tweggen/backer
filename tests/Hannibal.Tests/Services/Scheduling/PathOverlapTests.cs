@@ -18,6 +18,12 @@ public class PathOverlapTests
     [InlineData("", "", true)]                       // Both root
     [InlineData("a/b/c", "a/b/c/d/e", true)]       // Deep nesting
     [InlineData("a/b/c/d/e", "a/b/c", true)]       // Deep nesting reversed
+    [InlineData("/data", "data", true)]            // People write one folder in many ways
+    [InlineData("data/", "\\data", true)]
+    [InlineData("a//b", "a\\b", true)]
+    [InlineData("", "data", true)]                 // The whole storage contains every folder
+    [InlineData("/", "data", true)]
+    [InlineData("data", "Data", false)]            // Whether case matters depends on the provider
     public void PathsOverlap_WithSameStorage_DetectsCorrectly(string pathA, string pathB, bool expected)
     {
         var keyA = HannibalService.EndpointKey(1, pathA);

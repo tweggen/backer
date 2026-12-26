@@ -80,9 +80,12 @@ public partial class HannibalService
 
     internal static string EndpointKey(int storageId, string path)
     {
-        // Normalize: trim, ensure trailing slash for consistent prefix matching
-        var normalized = path.Trim().TrimEnd('/') + "/";
-        return $"{storageId}:{normalized}";
+        /*
+         * People write the same folder as "/data", "data", "data/" or "\data", and the
+         * whole storage as "" or "/". The slash at the end keeps "data" and "data2" apart.
+         */
+        var segments = path.Trim().Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries);
+        return $"{storageId}:/" + string.Concat(segments.Select(segment => segment + "/"));
     }
 
     private string _endpointKey(Endpoint endpoint) => EndpointKey(endpoint);
@@ -93,7 +96,7 @@ public partial class HannibalService
     /// </summary>
     internal static bool PathsOverlap(string keyA, string keyB)
     {
-        return keyA.StartsWith(keyB) || keyB.StartsWith(keyA);
+        return keyA.StartsWith(keyB, StringComparison.Ordinal) || keyB.StartsWith(keyA, StringComparison.Ordinal);
     }
     
 
@@ -282,13 +285,9 @@ public partial class HannibalService
                 {
                     _logger.LogWarning($"Warning: Endpoint {jobDestinationEndpointKey} is in use for both {destState.ToString()}.");
                 }
-                else
-                {
-                    /*
-                     * That's ok.
-                     */
-                    mapStates[jobDestinationEndpointKey] = EndpointState.AccessState.Writing;
-                }
+
+                // Also if somebody else is reading there: nobody may join while it is written to.
+                mapStates[jobDestinationEndpointKey] = EndpointState.AccessState.Writing;
             }
             else
             {

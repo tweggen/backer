@@ -204,7 +204,8 @@ public class GitSchedulerFitTests : ApiIntegrationTestBase
         public Task StartAsync() => Scheduler.StartAsync(_cts.Token);
 
         /// <summary>Wakes the background loop's semaphore without waiting on a real timer - a no-op event.</summary>
-        public Task WakeAsync() => Scheduler.PublishEventAsync(new EndpointUpdatedEvent());
+        public Task WakeAsync() => Scheduler.PublishEventAsync(
+            new RuleChangedEvent { RuleId = 0, ChangeType = RuleChangeType.Deleted });
 
         public async ValueTask DisposeAsync()
         {

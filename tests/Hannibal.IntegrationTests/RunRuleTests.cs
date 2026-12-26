@@ -97,12 +97,44 @@ public class RunRuleTests : ApiIntegrationTestBase
 
             (await _runAsync(client, writerId)).StatusCode.Should().Be(HttpStatusCode.OK);
             await _waitForJobsAsync(writerId, Job.JobState.DoneSuccess, Job.JobState.Ready);
+            var writingJobId = await _setStateAsync(writerId, Job.JobState.Executing);
             (await _runAsync(client, readerId)).StatusCode.Should().Be(HttpStatusCode.OK);
             await _jobsStayAsync(readerId, Job.JobState.DoneSuccess);
 
-            await _finishJobAsync(client, writerId, Job.JobState.DoneSuccess);
+            await _reportAsync(client, writingJobId, Job.JobState.DoneSuccess);
 
             await _waitForJobsAsync(readerId, Job.JobState.DoneSuccess, Job.JobState.Ready);
+        });
+    }
+
+
+    /// <summary>
+    /// "Run now" pressed on two rules in a row. The second gets its job although the
+    /// first has not started, but agents take them one after the other.
+    /// </summary>
+    [SkippableFact]
+    public async Task Two_rules_started_in_a_row_are_carried_out_in_this_order()
+    {
+        await _withSchedulerAsync(async (client, userId) =>
+        {
+            var writerId = await _addRuleAsync(client, userId, "/a", "/b");
+            await _finishJobAsync(client, writerId, Job.JobState.DoneSuccess);
+            var readerId = await _addRuleAsync(client, userId, "b", "/c");
+            await _finishJobAsync(client, readerId, Job.JobState.DoneSuccess);
+
+            foreach (var ruleId in new[] { writerId, readerId })
+            {
+                (await _runAsync(client, ruleId)).StatusCode.Should().Be(HttpStatusCode.OK);
+                await _waitForJobsAsync(ruleId, Job.JobState.DoneSuccess, Job.JobState.Ready);
+            }
+
+            var first = await (await _acquireAsync(client)).Content.ReadFromJsonAsync<Job>();
+            first!.FromRuleId.Should().Be(writerId);
+            (await _acquireAsync(client)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+            await _reportAsync(client, first.Id, Job.JobState.DoneSuccess);
+            var second = await (await _acquireAsync(client)).Content.ReadFromJsonAsync<Job>();
+            second!.FromRuleId.Should().Be(readerId);
         });
     }
 
@@ -159,7 +191,17 @@ public class RunRuleTests : ApiIntegrationTestBase
     private async Task _finishJobAsync(HttpClient client, int ruleId, Job.JobState finalState)
     {
         await _waitUntilAsync(async () => (await _statesAsync(ruleId)).Contains(Job.JobState.Ready), ruleId);
-        var jobId = await _setStateAsync(ruleId, Job.JobState.Executing);
+        await _reportAsync(client, await _setStateAsync(ruleId, Job.JobState.Executing), finalState);
+    }
+
+
+    private static Task<HttpResponseMessage> _acquireAsync(HttpClient client)
+        => client.PostAsJsonAsync(
+            $"{V1}/acquireNextJob", new AcquireParams { Capabilities = "rclone", Owner = Owner, Networks = "" });
+
+
+    private static async Task _reportAsync(HttpClient client, int jobId, Job.JobState finalState)
+    {
         var response = await client.PostAsJsonAsync($"{V1}/reportJob", new JobStatus
         {
             JobId = jobId, Owner = Owner, State = finalState, Terminal = true

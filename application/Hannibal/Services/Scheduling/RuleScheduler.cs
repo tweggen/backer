@@ -12,8 +12,8 @@ namespace Hannibal.Services.Scheduling;
 /// <summary>
 /// Event-driven rule scheduler.
 ///
-/// Includes dependency tracking: if Rule C reads from a path that overlaps
-/// Rule A's destination, C's job creation is deferred until A's job completes.
+/// Rules can build on each other: if Rule C reads from a path that overlaps Rule A's
+/// destination, C gets no job while A has one that runs or, for a day at most, waits.
 /// </summary>
 public class RuleScheduler : BackgroundService, ISchedulerEventPublisher
 {
@@ -29,18 +29,11 @@ public class RuleScheduler : BackgroundService, ISchedulerEventPublisher
     // Fast lookup: ruleId -> scheduled rule
     private readonly Dictionary<int, ScheduledRule> _scheduledRules = new();
 
-    // Dependency graph: ruleId -> rules that must complete before this rule can run
+    // Dependency graph: ruleId -> rules that write to its source
     private readonly Dictionary<int, HashSet<int>> _prerequisites = new();
 
-    // Reverse dependency graph: ruleId -> rules waiting on this rule
+    // Reverse dependency graph: ruleId -> rules that read from its destination
     private readonly Dictionary<int, HashSet<int>> _dependents = new();
-
-    // Track which rules have active jobs (Ready or Executing)
-    private readonly HashSet<int> _rulesWithActiveJobs = new();
-
-    // Anti-starvation: rules temporarily blocked from creating jobs
-    // to let starved downstream rules run
-    private readonly HashSet<int> _blockedForStarvation = new();
 
     // Event channel for external events
     private readonly Channel<SchedulerEvent> _eventChannel = Channel.CreateUnbounded<SchedulerEvent>();
@@ -53,10 +46,6 @@ public class RuleScheduler : BackgroundService, ISchedulerEventPublisher
 
     // Configuration
     private bool _enableJobCreation = false;  // Start disabled, enable via config
-
-    // Anti-starvation threshold: if a downstream rule is deferred longer than
-    // 2x its MaxDestinationAge, temporarily block upstream rules
-    private static readonly double AntiStarvationMultiplier = 2.0;
 
     // Short delay for deferred rules (re-check after 30 seconds)
     private static readonly TimeSpan DependencyDeferralDelay = TimeSpan.FromSeconds(30);
@@ -204,22 +193,8 @@ public class RuleScheduler : BackgroundService, ISchedulerEventPublisher
         // Build the dependency graph from endpoint overlap
         BuildDependencyGraph(rules);
 
-        // Track which rules currently have active jobs
-        var activeJobs = await context.Jobs
-            .Where(j => j.State == Job.JobState.Ready || j.State == Job.JobState.Executing)
-            .Include(j => j.FromRule)
-            .ToListAsync(cancellationToken);
-
         lock (_queueLock)
         {
-            foreach (var job in activeJobs)
-            {
-                if (job.FromRule != null)
-                {
-                    _rulesWithActiveJobs.Add(job.FromRule.Id);
-                }
-            }
-
             foreach (var rule in rules)
             {
                 stateDict.TryGetValue(rule.Id, out var state);
@@ -239,12 +214,17 @@ public class RuleScheduler : BackgroundService, ISchedulerEventPublisher
     /// </summary>
     internal void BuildDependencyGraph(List<Rule> rules)
     {
+        var sources = rules.Where(r => r.SourceEndpoint != null)
+            .Select(r => (r.Id, Key: HannibalService.EndpointKey(r.SourceEndpoint))).ToList();
+        var destinations = rules.Where(r => r.DestinationEndpoint != null)
+            .Select(r => (r.Id, Key: HannibalService.EndpointKey(r.DestinationEndpoint))).ToList();
+
         lock (_queueLock)
         {
+            var before = new Dictionary<int, HashSet<int>>(_prerequisites);
             _prerequisites.Clear();
             _dependents.Clear();
 
-            // Initialize empty sets for all rules
             foreach (var rule in rules)
             {
                 _prerequisites[rule.Id] = new HashSet<int>();
@@ -252,137 +232,156 @@ public class RuleScheduler : BackgroundService, ISchedulerEventPublisher
             }
 
             // O(n^2) comparison of all rule pairs - fine for tens/hundreds of rules
-            for (int i = 0; i < rules.Count; i++)
+            foreach (var reader in sources)
             {
-                for (int j = 0; j < rules.Count; j++)
+                foreach (var writer in destinations)
                 {
-                    if (i == j) continue;
-
-                    var ruleX = rules[i]; // potential downstream (reader)
-                    var ruleY = rules[j]; // potential upstream (writer)
-
-                    // Skip if endpoints aren't loaded
-                    if (ruleX.SourceEndpoint == null || ruleY.DestinationEndpoint == null)
-                        continue;
-
-                    var sourceKey = HannibalService.EndpointKey(ruleX.SourceEndpoint);
-                    var destKey = HannibalService.EndpointKey(ruleY.DestinationEndpoint);
-
-                    if (HannibalService.PathsOverlap(sourceKey, destKey))
+                    if (reader.Id != writer.Id && HannibalService.PathsOverlap(reader.Key, writer.Key))
                     {
-                        // Rule X depends on Rule Y: X reads from where Y writes
-                        _prerequisites[ruleX.Id].Add(ruleY.Id);
-                        _dependents[ruleY.Id].Add(ruleX.Id);
+                        _prerequisites[reader.Id].Add(writer.Id);
+                        _dependents[writer.Id].Add(reader.Id);
                     }
                 }
             }
 
-            // Update ScheduledRule entries with dependency info
-            foreach (var rule in rules)
-            {
-                if (_scheduledRules.TryGetValue(rule.Id, out var scheduled))
-                {
-                    scheduled.PrerequisiteRuleIds = _prerequisites[rule.Id];
-                    scheduled.DependentRuleIds = _dependents[rule.Id];
-                }
-            }
-
-            // Log detected dependencies
             foreach (var rule in rules)
             {
                 var prereqs = _prerequisites[rule.Id];
-                if (prereqs.Count > 0)
+                if (!prereqs.SetEquals(before.GetValueOrDefault(rule.Id, new HashSet<int>())))
                 {
-                    var prereqNames = string.Join(", ", prereqs.Select(id =>
-                    {
-                        var r = rules.FirstOrDefault(r => r.Id == id);
-                        return r != null ? $"Rule {id} ({r.Name})" : $"Rule {id}";
-                    }));
                     _logger.LogInformation(
-                        "Dependency: Rule {RuleId} ({RuleName}) depends on [{Prerequisites}]",
-                        rule.Id, rule.Name, prereqNames);
+                        "Dependency: Rule {RuleId} ({RuleName}) depends on rules [{Prerequisites}]",
+                        rule.Id, rule.Name, string.Join(", ", prereqs));
                 }
             }
         }
     }
 
     /// <summary>
-    /// Check if a rule's prerequisites are satisfied (no active jobs for prerequisite rules).
-    /// Also handles anti-starvation: if this rule has been deferred too long, it returns true
-    /// and marks upstream rules as blocked.
+    /// Is there a way from one rule to the other, along the rules that write to its source?
+    /// Two rules that depend on each other are part of a cycle.
     /// </summary>
-    private bool AreDependenciesSatisfied(int ruleId, Rule rule)
+    private bool DependsOn(int ruleId, int otherId)
     {
         lock (_queueLock)
         {
-            if (!_prerequisites.TryGetValue(ruleId, out var prereqs) || prereqs.Count == 0)
-                return true;
-
-            // Check if this rule is blocked for anti-starvation (it's an upstream rule
-            // that was blocked to let a starved downstream rule run)
-            if (_blockedForStarvation.Contains(ruleId))
+            var seen = new HashSet<int>();
+            var toVisit = new Stack<int>();
+            toVisit.Push(ruleId);
+            while (toVisit.TryPop(out var id))
             {
-                _logger.LogInformation(
-                    "Rule {RuleId} ({RuleName}) blocked for anti-starvation, deferring",
-                    ruleId, rule.Name);
-                return false;
-            }
-
-            // Check if any prerequisite has an active job
-            var activePrereqs = prereqs.Where(p => _rulesWithActiveJobs.Contains(p)).ToList();
-            if (activePrereqs.Count == 0)
-            {
-                // All prerequisites satisfied - clear deferral tracking
-                if (_scheduledRules.TryGetValue(ruleId, out var scheduled))
+                foreach (var writer in _prerequisites.GetValueOrDefault(id, new HashSet<int>()))
                 {
-                    scheduled.DependencyDeferredSince = null;
-                }
-                return true;
-            }
-
-            // Dependencies not satisfied - track deferral for anti-starvation
-            if (_scheduledRules.TryGetValue(ruleId, out var sched))
-            {
-                sched.DependencyDeferredSince ??= _timeProvider.GetUtcNow().UtcDateTime;
-
-                // Check anti-starvation threshold
-                var deferredDuration = _timeProvider.GetUtcNow().UtcDateTime - sched.DependencyDeferredSince.Value;
-                var threshold = rule.MaxDestinationAge > TimeSpan.Zero
-                    ? rule.MaxDestinationAge * AntiStarvationMultiplier
-                    : TimeSpan.FromDays(2); // default 2 days if no MaxDestinationAge
-
-                if (deferredDuration > threshold)
-                {
-                    _logger.LogWarning(
-                        "Anti-starvation: Rule {RuleId} ({RuleName}) deferred for {Duration}, " +
-                        "blocking upstream rules {UpstreamRules}",
-                        ruleId, rule.Name, deferredDuration,
-                        string.Join(", ", activePrereqs));
-
-                    // Block the upstream rules that are preventing this rule from running
-                    foreach (var prereqId in activePrereqs)
+                    if (writer == otherId)
                     {
-                        _blockedForStarvation.Add(prereqId);
+                        return true;
                     }
 
-                    // Don't create the job yet - wait for the active upstream jobs to finish.
-                    // Once they finish, the blocked upstream rules won't create new jobs,
-                    // allowing this rule to run.
+                    if (seen.Add(writer))
+                    {
+                        toVisit.Push(writer);
+                    }
                 }
             }
-
-            _logger.LogInformation(
-                "Rule {RuleId} ({RuleName}) deferred: prerequisites {ActivePrereqs} have active jobs",
-                ruleId, rule.Name, string.Join(", ", activePrereqs));
 
             return false;
         }
     }
 
     /// <summary>
+    /// Puts rules that are due together in the order in which they get their jobs: whoever
+    /// writes to a folder comes before those who read it. In a cycle one of them has to be
+    /// first, whatever the order.
+    /// </summary>
+    private List<ScheduledRule> WritersFirst(List<ScheduledRule> dueRules)
+    {
+        var due = dueRules.ToDictionary(r => r.RuleId);
+        var ordered = new List<ScheduledRule>();
+        var seen = new HashSet<int>();
+
+        void Add(ScheduledRule rule)
+        {
+            if (!seen.Add(rule.RuleId))
+            {
+                return;
+            }
+
+            foreach (var writerId in _prerequisites.GetValueOrDefault(rule.RuleId, new HashSet<int>()))
+            {
+                if (due.TryGetValue(writerId, out var writer))
+                {
+                    Add(writer);
+                }
+            }
+
+            ordered.Add(rule);
+        }
+
+        lock (_queueLock)
+        {
+            dueRules.ForEach(Add);
+        }
+
+        return ordered;
+    }
+
+    /// <summary>
+    /// Which rules does this one have to wait for, because they write to its source?
+    /// </summary>
+    /// <param name="runNow">
+    /// Somebody asked for this rule. Then only a transfer that is really running counts.
+    /// </param>
+    private async Task<List<int>> FindBlockingRulesAsync(
+        int ruleId, bool runNow, HannibalContext context, CancellationToken cancellationToken)
+    {
+        int[] writers;
+        lock (_queueLock)
+        {
+            writers = _prerequisites.GetValueOrDefault(ruleId, new HashSet<int>()).ToArray();
+        }
+
+        if (writers.Length == 0)
+        {
+            return new List<int>();
+        }
+
+        /*
+         * From the database and not from our own record: a failed job may be waiting
+         * for its next attempt, and an agent may have taken up a silent one again.
+         * A job that waits does so for a computer that may be switched off for weeks.
+         * It blocks until its EndBy, which the next attempts do not move.
+         */
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        var blocking = await context.Jobs
+            .Where(j => writers.Contains(j.FromRuleId)
+                        && (j.State == Job.JobState.Executing
+                            || !runNow && j.EndBy > now
+                                       && (j.State == Job.JobState.Preparing || j.State == Job.JobState.Ready)))
+            .Select(j => j.FromRuleId)
+            .Distinct()
+            .ToListAsync(cancellationToken);
+
+        if (!runNow)
+        {
+            /*
+             * A writer that is due, but has to wait for its own writer, has no job yet.
+             * Those in a cycle with this rule do not count: they would wait for each other.
+             */
+            lock (_queueLock)
+            {
+                blocking.AddRange(writers.Where(id =>
+                    _scheduledRules.TryGetValue(id, out var writer) && writer.WaitsForWriter
+                                                                    && !DependsOn(id, ruleId)));
+            }
+        }
+
+        return blocking;
+    }
+
+    /// <summary>
     /// Schedule a rule for execution (thread-safe)
     /// </summary>
-    private void ScheduleRule(int ruleId, DateTime executeAt, ScheduleReason reason)
+    private void ScheduleRule(int ruleId, DateTime executeAt, ScheduleReason reason, bool waitsForWriter = false)
     {
         lock (_queueLock)
         {
@@ -392,6 +391,12 @@ public class RuleScheduler : BackgroundService, ISchedulerEventPublisher
                 // Can't remove from PriorityQueue easily, so we'll filter during dequeue
                 _logger.LogDebug("Rescheduling rule {RuleId} from {OldTime} to {NewTime}",
                     ruleId, existing.NextExecuteTime, executeAt);
+
+                if (existing.Reason == ScheduleReason.ManualTrigger)
+                {
+                    // Still waiting for its turn. Another event must not turn it into an ordinary run.
+                    reason = ScheduleReason.ManualTrigger;
+                }
             }
 
             var scheduled = new ScheduledRule
@@ -399,9 +404,7 @@ public class RuleScheduler : BackgroundService, ISchedulerEventPublisher
                 RuleId = ruleId,
                 NextExecuteTime = executeAt,
                 Reason = reason,
-                PrerequisiteRuleIds = _prerequisites.GetValueOrDefault(ruleId, new HashSet<int>()),
-                DependentRuleIds = _dependents.GetValueOrDefault(ruleId, new HashSet<int>()),
-                DependencyDeferredSince = existing?.DependencyDeferredSince
+                WaitsForWriter = waitsForWriter
             };
 
             _scheduledRules[ruleId] = scheduled;
@@ -418,7 +421,22 @@ public class RuleScheduler : BackgroundService, ISchedulerEventPublisher
     private async Task ProcessReadyRulesAsync(CancellationToken cancellationToken)
     {
         var now = _timeProvider.GetUtcNow().UtcDateTime;
-        var readyRules = new List<int>();
+        lock (_queueLock)
+        {
+            if (!_scheduleQueue.TryPeek(out _, out var earliest) || earliest > now)
+            {
+                return;
+            }
+        }
+
+        /*
+         * Endpoints change in several ways, an import among them, so look every time.
+         * This comes before the rules leave the queue: if the database cannot be
+         * reached, they are still there for the next attempt.
+         */
+        await RecomputeDependencyGraphAsync(cancellationToken);
+
+        var readyRules = new List<ScheduledRule>();
 
         // Collect all ready rules
         lock (_queueLock)
@@ -435,7 +453,7 @@ public class RuleScheduler : BackgroundService, ISchedulerEventPublisher
                 if (_scheduledRules.TryGetValue(ruleId, out var scheduled) &&
                     scheduled.NextExecuteTime == executeAt)
                 {
-                    readyRules.Add(ruleId);
+                    readyRules.Add(scheduled);
                     _scheduledRules.Remove(ruleId); // Will be rescheduled after job creation
                 }
             }
@@ -445,9 +463,9 @@ public class RuleScheduler : BackgroundService, ISchedulerEventPublisher
         {
             _logger.LogInformation("Processing {Count} ready rules", readyRules.Count);
 
-            foreach (var ruleId in readyRules)
+            foreach (var ready in WritersFirst(readyRules))
             {
-                await ProcessRuleAsync(ruleId, cancellationToken);
+                await ProcessRuleAsync(ready, cancellationToken);
             }
         }
     }
@@ -455,8 +473,9 @@ public class RuleScheduler : BackgroundService, ISchedulerEventPublisher
     /// <summary>
     /// Process a single rule - create job and reschedule
     /// </summary>
-    private async Task ProcessRuleAsync(int ruleId, CancellationToken cancellationToken)
+    private async Task ProcessRuleAsync(ScheduledRule due, CancellationToken cancellationToken)
     {
+        var ruleId = due.RuleId;
         try
         {
             using var scope = _serviceScopeFactory.CreateScope();
@@ -486,14 +505,15 @@ public class RuleScheduler : BackgroundService, ISchedulerEventPublisher
                 return;
             }
 
-            // Check dependency gate: are all prerequisite rules idle?
-            if (!AreDependenciesSatisfied(ruleId, rule))
+            var blocking = await FindBlockingRulesAsync(
+                ruleId, due.Reason == ScheduleReason.ManualTrigger, context, cancellationToken);
+            if (blocking.Count > 0)
             {
                 _logger.LogInformation(
-                    "Rule {RuleId} ({RuleName}) deferred due to unsatisfied dependencies",
-                    ruleId, rule.Name);
+                    "Rule {RuleId} ({RuleName}) deferred: rules [{Blocking}] write to its source",
+                    ruleId, rule.Name, string.Join(", ", blocking));
                 ScheduleRule(ruleId, _timeProvider.GetUtcNow().UtcDateTime + DependencyDeferralDelay,
-                    ScheduleReason.DependencySatisfied);
+                    due.Reason, waitsForWriter: true);
                 return;
             }
 
@@ -501,11 +521,6 @@ public class RuleScheduler : BackgroundService, ISchedulerEventPublisher
             if (_enableJobCreation)
             {
                 await CreateJobForRuleAsync(rule, state, context, cancellationToken);
-
-                lock (_queueLock)
-                {
-                    _rulesWithActiveJobs.Add(ruleId);
-                }
             }
             else
             {
@@ -522,6 +537,9 @@ public class RuleScheduler : BackgroundService, ISchedulerEventPublisher
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error processing rule {RuleId}", ruleId);
+
+            // It has left the queue, and nothing else would bring it back.
+            ScheduleRule(ruleId, _timeProvider.GetUtcNow().UtcDateTime + DependencyDeferralDelay, due.Reason);
         }
     }
 
@@ -545,6 +563,7 @@ public class RuleScheduler : BackgroundService, ISchedulerEventPublisher
             Owner = "",
             State = Job.JobState.Ready,
             StartFrom = now,
+            // Until then, a job that waits also holds up the rules that read what it writes.
             EndBy = now + TimeSpan.FromDays(1),
             SourceEndpoint = rule.SourceEndpoint,
             DestinationEndpoint = rule.DestinationEndpoint,
@@ -679,15 +698,6 @@ public class RuleScheduler : BackgroundService, ISchedulerEventPublisher
             "Job {JobId} completed with state {State} for rule {RuleId}",
             evt.JobId, evt.FinalState, evt.RuleId);
 
-        // Update active jobs tracking
-        lock (_queueLock)
-        {
-            _rulesWithActiveJobs.Remove(evt.RuleId);
-
-            // Clear starvation block if this was a blocked upstream rule
-            _blockedForStarvation.Remove(evt.RuleId);
-        }
-
         using var scope = _serviceScopeFactory.CreateScope();
         var context = scope.ServiceProvider.GetRequiredService<HannibalContext>();
 
@@ -707,29 +717,9 @@ public class RuleScheduler : BackgroundService, ISchedulerEventPublisher
         var nextTime = _calculator.CalculateNextExecution(rule, state, _timeProvider.GetUtcNow().UtcDateTime);
         var reason = _calculator.GetScheduleReason(rule, state);
 
-        // If this rule is blocked for starvation, defer it
-        bool isBlocked;
-        lock (_queueLock)
-        {
-            isBlocked = _blockedForStarvation.Contains(evt.RuleId);
-        }
+        ScheduleRule(evt.RuleId, nextTime, reason);
 
-        if (isBlocked)
-        {
-            _logger.LogInformation(
-                "Rule {RuleId} ({RuleName}) completed but blocked for anti-starvation, deferring",
-                evt.RuleId, rule.Name);
-            // Don't reschedule immediately - wait for downstream to finish
-            ScheduleRule(evt.RuleId, _timeProvider.GetUtcNow().UtcDateTime + DependencyDeferralDelay,
-                ScheduleReason.DependencySatisfied);
-        }
-        else
-        {
-            ScheduleRule(evt.RuleId, nextTime, reason);
-        }
-
-        // Reschedule dependent rules that may have been waiting
-        RescheduleDependentRules(new List<int> { evt.RuleId });
+        RescheduleDependentRules(evt.RuleId);
 
         // Wake up if the rule is ready now
         try { _wakeupSignal.Release(); }
@@ -737,41 +727,16 @@ public class RuleScheduler : BackgroundService, ISchedulerEventPublisher
     }
 
     /// <summary>
-    /// Reschedule rules that depend on the given rules (which just completed).
-    /// Uses ScheduleReason.DependencySatisfied.
+    /// Looks again at the rules that read what the given rule has written. Those that are
+    /// not due, or have to wait for somebody else, go back to the queue.
     /// </summary>
-    private void RescheduleDependentRules(List<int> completedRuleIds)
+    private void RescheduleDependentRules(int completedRuleId)
     {
         lock (_queueLock)
         {
-            foreach (var completedId in completedRuleIds)
+            foreach (var dependentId in _dependents.GetValueOrDefault(completedRuleId, new HashSet<int>()))
             {
-                if (!_dependents.TryGetValue(completedId, out var deps))
-                    continue;
-
-                foreach (var depId in deps)
-                {
-                    // Check if ALL prerequisites for this dependent are now satisfied
-                    if (_prerequisites.TryGetValue(depId, out var prereqs))
-                    {
-                        var stillBlocked = prereqs.Any(p => _rulesWithActiveJobs.Contains(p));
-                        if (!stillBlocked)
-                        {
-                            _logger.LogInformation(
-                                "Dependencies satisfied for rule {RuleId}, rescheduling with DependencySatisfied",
-                                depId);
-
-                            // Clear deferral tracking
-                            if (_scheduledRules.TryGetValue(depId, out var scheduled))
-                            {
-                                scheduled.DependencyDeferredSince = null;
-                            }
-
-                            // Schedule immediately
-                            ScheduleRule(depId, _timeProvider.GetUtcNow().UtcDateTime, ScheduleReason.DependencySatisfied);
-                        }
-                    }
-                }
+                ScheduleRule(dependentId, _timeProvider.GetUtcNow().UtcDateTime, ScheduleReason.DependencySatisfied);
             }
         }
     }
@@ -788,22 +753,9 @@ public class RuleScheduler : BackgroundService, ISchedulerEventPublisher
             lock (_queueLock)
             {
                 _scheduledRules.Remove(evt.RuleId);
-                _rulesWithActiveJobs.Remove(evt.RuleId);
-                _blockedForStarvation.Remove(evt.RuleId);
-                _prerequisites.Remove(evt.RuleId);
-                _dependents.Remove(evt.RuleId);
-
-                // Remove this rule from other rules' prerequisite/dependent lists
-                foreach (var prereqs in _prerequisites.Values)
-                    prereqs.Remove(evt.RuleId);
-                foreach (var deps in _dependents.Values)
-                    deps.Remove(evt.RuleId);
             }
             return;
         }
-
-        // Recompute dependency graph on rule changes
-        await RecomputeDependencyGraphAsync(cancellationToken);
 
         using var scope = _serviceScopeFactory.CreateScope();
         var context = scope.ServiceProvider.GetRequiredService<HannibalContext>();
@@ -836,7 +788,6 @@ public class RuleScheduler : BackgroundService, ISchedulerEventPublisher
 
     /// <summary>
     /// Recompute the dependency graph from the database.
-    /// Called when rules are created or updated.
     /// </summary>
     private async Task RecomputeDependencyGraphAsync(CancellationToken cancellationToken)
     {
@@ -877,17 +828,6 @@ public class RuleScheduler : BackgroundService, ISchedulerEventPublisher
             return _prerequisites.ToDictionary(
                 kvp => kvp.Key,
                 kvp => new HashSet<int>(kvp.Value));
-        }
-    }
-
-    /// <summary>
-    /// Get set of rules currently blocked for anti-starvation, for diagnostics.
-    /// </summary>
-    public HashSet<int> GetStarvationBlockedRules()
-    {
-        lock (_queueLock)
-        {
-            return new HashSet<int>(_blockedForStarvation);
         }
     }
 }
