@@ -83,7 +83,7 @@ public class PostgresFixtureTests
         var pending = await context.Database.GetPendingMigrationsAsync();
         pending.Should().BeEmpty();
 
-        _fixture.AppliedMigrations.Should().HaveCount(8);
+        _fixture.AppliedMigrations.Should().HaveCount(9);
         _fixture.AppliedMigrations.Should().Contain("20260120100000_AddCredentialFieldsToStorage");
         _fixture.AppliedMigrations.Should().Contain("20260821175101_AddGitRuleSafetyOverrides");
     }

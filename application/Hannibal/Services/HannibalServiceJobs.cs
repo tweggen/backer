@@ -62,17 +62,18 @@ public partial class HannibalService
         _logger.LogInformation("Update all jobs operation to {operation} requested.", operation);
         await _obtainUser();
 
-        var jobsToUpdate = await _jobsOf(_currentUser!.Id)
-            .ToListAsync(cancellationToken);
+        /*
+         * Only those that no agent has yet. The others go on with what they were told, and
+         * their end has to be judged by that. The lock, because an agent may be getting one.
+         */
+        await using var transaction = await _context.Database.BeginTransactionAsync(cancellationToken);
+        await _lockFoldersInUseAsync(cancellationToken);
+        var count = await _jobsOf(_currentUser!.Id)
+            .Where(j => j.State == Job.JobState.Preparing || j.State == Job.JobState.Ready)
+            .ExecuteUpdateAsync(s => s.SetProperty(j => j.Operation, operation), cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
 
-        foreach (var job in jobsToUpdate)
-        {
-            job.Operation = operation;
-        }
-
-        await _context.SaveChangesAsync(cancellationToken);
-
-        _logger.LogInformation("Updated {count} jobs to operation {operation}.", jobsToUpdate.Count, operation);
+        _logger.LogInformation("Updated {count} jobs to operation {operation}.", count, operation);
     }
 
     
@@ -101,13 +102,8 @@ public partial class HannibalService
     }
     
 
-    /**
-     * Whoever decides on the folders in use, or changes them, needs this lock: one
-     * after the other for each user, until the transaction ends.
-     */
-    private async Task _lockFoldersInUseAsync(CancellationToken cancellationToken)
-        => await _context.Database.ExecuteSqlAsync(
-            $"SELECT pg_advisory_xact_lock(hashtext({_currentUser!.Id}))", cancellationToken);
+    private Task _lockFoldersInUseAsync(CancellationToken cancellationToken)
+        => RuleChain.LockAsync(_context, _currentUser!.Id, cancellationToken);
 
 
     /**
@@ -157,6 +153,7 @@ public partial class HannibalService
             acquireNetworks = acquireParams.Networks.Trim();
         }
         var agentEngines = AgentCapabilities.Parse(acquireParams.Capabilities);
+        IncompleteSources? incompleteSources = null;
         bool knowsLocalBasePath = AgentCapabilities.KnowsLocalBasePath(acquireParams.Capabilities);
         foreach (var candidate in listPossibleJobs)
         {
@@ -206,6 +203,13 @@ public partial class HannibalService
                 continue;
             }
             
+            incompleteSources ??= await IncompleteSources.LoadAsync(_context, _currentUser.Id, cancellationToken);
+            if (incompleteSources.WritersBefore(candidate).Count > 0)
+            {
+                _logger.LogInformation("Skipping job {jobId} because its source is incomplete.", candidate.Id);
+                continue;
+            }
+
             // Candidate passed every skip-filter above; try to claim it with a
             // single conditional UPDATE ... WHERE instead of read-then-write, so
             // two concurrent acquires racing the same row cannot both win it -
@@ -385,6 +389,7 @@ public partial class HannibalService
         bool hasFinished = false;
         int? ruleId = null;
         Job.JobState? finalState = null;
+        IReadOnlyCollection<int> readerIds = [];
         
         await _obtainUser();
 
@@ -410,17 +415,25 @@ public partial class HannibalService
                                                         && later.State != Job.JobState.Ready)),
                 cancellationToken);
 
+        bool hasLostSource = job is { State: Job.JobState.DoneFailure }
+                             && (await IncompleteSources.LoadAsync(_context, _currentUser.Id, cancellationToken))
+                             .WritersBefore(job).Count > 0;
+
         if (job is { State: Job.JobState.DoneFailure } && jobStatus.State == Job.JobState.Executing)
         {
             /*
              * Meanwhile another job may have got the folders. Two would then work on
              * them, so this transfer has to stop: the agent does that when it gets -1.
+             * So does a Sync if its source has become incomplete.
              */
             var mapStates = await _gatherEndpointAccess(_currentUser.Id);
-            if (!_mayUseSourceEndpoint(job.SourceEndpoint, mapStates)
+            if (hasLostSource
+                || !_mayUseSourceEndpoint(job.SourceEndpoint, mapStates)
                 || !_mayUseDestinationEndpoint(job.DestinationEndpoint, mapStates))
             {
-                _logger.LogWarning("job {jobId} cannot continue, its folders are in use by now", jobStatus.JobId);
+                _logger.LogWarning(
+                    "job {jobId} cannot continue, its folders are in use by now or its source is incomplete",
+                    jobStatus.JobId);
                 job = null;
             }
         }
@@ -437,7 +450,8 @@ public partial class HannibalService
                     break;
                 
                 case Job.JobState.DoneFailure:
-                    if (jobStatus.Terminal)
+                    // Without its source, the next attempt is up to the scheduler, which holds it back.
+                    if (jobStatus.Terminal || hasLostSource)
                     {
                         /*
                          * Gate E AC8 (plan-git-repo-storage.md): a tripped
@@ -498,7 +512,16 @@ public partial class HannibalService
                     finalState = Job.JobState.Cancelled;
                     break;
             }
-            
+
+            if (hasFinished)
+            {
+                readerIds = await RuleChain.RecordEndAsync(
+                    _context, job,
+                    isComplete: finalState is Job.JobState.DoneSuccess or Job.JobState.DoneWithErrors,
+                    hasChanged: jobStatus.Changed ?? false,
+                    DateTime.UtcNow, cancellationToken);
+            }
+
             await _context.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
 
@@ -533,7 +556,8 @@ public partial class HannibalService
                 {
                     JobId = jobStatus.JobId,
                     RuleId = ruleId.Value,
-                    FinalState = finalState.Value
+                    FinalState = finalState.Value,
+                    ReaderIds = readerIds
                 });
             }
         }

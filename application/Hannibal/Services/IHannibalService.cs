@@ -182,5 +182,5 @@ public interface IHannibalService
         MergeStrategy mergeStrategy,
         CancellationToken cancellationToken);
     #endregion
-public Task<IEnumerable<HannibalService.RuleStateDto>> GetRuleStatesAsync(CancellationToken cancellationToken);
+public Task<IEnumerable<RuleStateDto>> GetRuleStatesAsync(CancellationToken cancellationToken);
 }

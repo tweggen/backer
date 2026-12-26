@@ -89,5 +89,5 @@ public interface IHannibalServiceClient
     public Task<ImportResult> ImportConfigAsync(string configJson, MergeStrategy mergeStrategy, CancellationToken cancellationToken);
     #endregion
     
-    public Task<List<RuleState>> GetRuleStatesAsync(CancellationToken cancellationToken);
+    public Task<List<RuleStateDto>> GetRuleStatesAsync(CancellationToken cancellationToken);
 }

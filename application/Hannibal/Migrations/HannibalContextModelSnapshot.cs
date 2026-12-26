@@ -17,7 +17,7 @@ namespace Hannibal.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "9.0.5")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Proxies:ChangeTracking", false)
                 .HasAnnotation("Proxies:CheckEquality", false)
                 .HasAnnotation("Proxies:LazyLoading", true)
@@ -84,6 +84,9 @@ namespace Hannibal.Migrations
 
                     b.Property<int>("FromRuleId")
                         .HasColumnType("integer");
+
+                    b.Property<DateTime?>("IncompleteSourceAcceptedAt")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<DateTime>("LastReported")
                         .HasColumnType("timestamp with time zone");
@@ -182,6 +185,9 @@ namespace Hannibal.Migrations
                     b.Property<int>("DestinationEndpointId")
                         .HasColumnType("integer");
 
+                    b.Property<DateTime?>("IncompleteSince")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<TimeSpan>("MaxDestinationAge")
                         .HasColumnType("interval");
 
@@ -197,6 +203,9 @@ namespace Hannibal.Migrations
 
                     b.Property<int>("Operation")
                         .HasColumnType("integer");
+
+                    b.Property<DateTime?>("SourceChangedAt")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<int>("SourceEndpointId")
                         .HasColumnType("integer");

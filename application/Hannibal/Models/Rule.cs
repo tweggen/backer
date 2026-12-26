@@ -74,4 +74,16 @@ public class Rule
      * the rclone engine. Defaults to false.
      */
     public bool AllowUnsafeRefChange { get; set; }
+
+    /**
+     * When another rule last changed the source of this one. If that was after its last
+     * job, the rule is due before its maximum age. Set by the server only, like the next.
+     */
+    public DateTime? SourceChangedAt { get; set; }
+
+    /**
+     * Since when the destination may be incomplete, because a job of this rule did not
+     * come to its end. Not on RuleState, because "Run now" deletes that.
+     */
+    public DateTime? IncompleteSince { get; set; }
 }

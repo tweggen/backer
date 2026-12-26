@@ -76,4 +76,33 @@ public class ScheduleCalculatorTests
         _calculator.IsReadyToExecute(rule, state, now.AddMinutes(11)).Should().BeTrue(
             "16 minutes have now elapsed since LastReported, past MinRetryTime");
     }
+
+    /// <summary>The maximum age is an hour, and the last job started 20 and ended 10 minutes ago.</summary>
+    [Theory]
+    [InlineData(null, 50, ScheduleReason.MaxAgeExpired)]
+    [InlineData(-21, 50, ScheduleReason.MaxAgeExpired)] // the job has seen it
+    [InlineData(-19, -14, ScheduleReason.SourceChanged)]
+    [InlineData(-1, 4, ScheduleReason.SourceChanged)]
+    [InlineData(48, 50, ScheduleReason.SourceChanged)] // no later than without the change
+    public void CalculateNextExecution_AfterAChangeOfTheSource_IsSoonAfterIt(
+        int? changedAt, int expected, ScheduleReason reason)
+    {
+        var now = DateTime.UtcNow;
+        var rule = new Rule
+        {
+            Id = 4, MaxDestinationAge = TimeSpan.FromHours(1),
+            SourceChangedAt = changedAt is { } minutes ? now.AddMinutes(minutes) : null
+        };
+        var state = new RuleState
+        {
+            RuleId = 4,
+            RecentJob = new Job
+            {
+                State = Job.JobState.DoneSuccess, StartFrom = now.AddMinutes(-20), LastReported = now.AddMinutes(-10)
+            }
+        };
+
+        _calculator.CalculateNextExecution(rule, state, now).Should().Be(now.AddMinutes(expected));
+        _calculator.GetScheduleReason(rule, state).Should().Be(reason);
+    }
 }

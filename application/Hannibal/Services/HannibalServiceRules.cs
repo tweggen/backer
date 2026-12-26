@@ -2,6 +2,7 @@ using Hannibal.Models;
 using Hannibal.Services.Scheduling;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
 namespace Hannibal.Services;
@@ -64,6 +65,8 @@ public partial class HannibalService
 
         rule.Id = 0;
         rule.UserId = _currentUser!.Id;
+        rule.SourceChangedAt = null;
+        rule.IncompleteSince = null;
 
         var sourceEndpoint = await _endpointsOf(_currentUser.Id).Include(e => e.Storage)
             .FirstOrDefaultAsync(e => e.Id == rule.SourceEndpointId, cancellationToken);
@@ -225,7 +228,7 @@ public partial class HannibalService
 
         await _obtainUser();
 
-        var list = await _rulesOf(_currentUser!.Id).ToListAsync(cancellationToken);
+        var list = await _rulesOf(_currentUser!.Id).OrderBy(r => r.Id).ToListAsync(cancellationToken);
         return list;
     }
 
@@ -238,6 +241,9 @@ public partial class HannibalService
         {
             throw new KeyNotFoundException($"No rule found for id {ruleId}");
         }
+
+        await using var transaction = await _context.Database.BeginTransactionAsync(cancellationToken);
+        await _lockFoldersInUseAsync(cancellationToken);
 
         /*
          * The scheduler derives the next run from the most recent job. Without a
@@ -252,7 +258,25 @@ public partial class HannibalService
                          && rs.RecentJob.State != Job.JobState.Executing)
             .ExecuteDeleteAsync(cancellationToken);
 
-        if (await states.AnyAsync(cancellationToken))
+        var active = await _jobsOf(_currentUser.Id)
+            .Where(j => states.Any(rs => rs.RecentJob.Id == j.Id))
+            .Include(j => j.SourceEndpoint)
+            .Include(j => j.DestinationEndpoint)
+            .FirstOrDefaultAsync(cancellationToken);
+        if (active is { State: Job.JobState.Ready }
+            && (await IncompleteSources.LoadAsync(_context, _currentUser.Id, cancellationToken))
+            .WritersBefore(active).Count > 0)
+        {
+            // No agent gets it, unless somebody accepts that.
+            active.IncompleteSourceAcceptedAt = DateTime.UtcNow;
+            await _context.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            await _hannibalHub.NotifyUserAsync(_currentUser.Id, "NewJobAvailable");
+            return;
+        }
+
+        await transaction.CommitAsync(cancellationToken);
+        if (active != null)
         {
             throw new InvalidOperationException("A job of this rule is already waiting or running.");
         }
@@ -261,24 +285,71 @@ public partial class HannibalService
     }
 
 
-    public class RuleStateDto
-    {
-        public int RuleId { get; set; }
-        public DateTime ExpiredAfter { get; set; }
-        public int? RecentJobId { get; set; }
-    }
-
+    /**
+     * Every rule of the user, with when and why it runs next or what it waits for.
+     */
     public async Task<IEnumerable<RuleStateDto>> GetRuleStatesAsync(CancellationToken cancellationToken)
     {
         await _obtainUser();
-        var states = await _ruleStatesOf(_currentUser!.Id)
-            .Select(rs => new RuleStateDto
-            {
-                RuleId = rs.RuleId,
-                ExpiredAfter = rs.ExpiredAfter,
-                RecentJobId = rs.RecentJob != null ? (int?)rs.RecentJob.Id : null
-            })
+
+        var rules = await _rulesOf(_currentUser!.Id)
+            .Include(r => r.SourceEndpoint)
+            .Include(r => r.DestinationEndpoint)
             .ToListAsync(cancellationToken);
-        return states;
+        var states = await _ruleStatesOf(_currentUser.Id)
+            .Include(rs => rs.RecentJob).ThenInclude(j => j.SourceEndpoint)
+            .Include(rs => rs.RecentJob).ThenInclude(j => j.DestinationEndpoint)
+            .ToDictionaryAsync(rs => rs.RuleId, cancellationToken);
+        var dependencies = new RuleDependencies(rules);
+        var incompleteSources = await IncompleteSources.LoadAsync(_context, _currentUser.Id, cancellationToken);
+        var calculator = _serviceProvider.GetRequiredService<ScheduleCalculator>();
+        var now = DateTime.UtcNow;
+        var due = rules
+            .Where(r => calculator.IsReadyToExecute(r, states.GetValueOrDefault(r.Id), now))
+            .Select(r => r.Id).ToHashSet();
+
+        var list = new List<RuleStateDto>();
+        foreach (var rule in rules)
+        {
+            var state = states.GetValueOrDefault(rule.Id);
+            var reason = calculator.GetScheduleReason(rule, state);
+            var dto = new RuleStateDto
+            {
+                RuleId = rule.Id,
+                ExpiredAfter = state?.ExpiredAfter,
+                RecentJobId = state?.RecentJob.Id,
+                Reason = reason,
+                NextRun = reason == ScheduleReason.JobInProgress
+                    ? null
+                    : calculator.CalculateNextExecution(rule, state, now)
+            };
+
+            var writers = new HashSet<int>();
+            if (state is { RecentJob.State: Job.JobState.Ready })
+            {
+                // Without somebody's consent, no agent gets this job.
+                writers.UnionWith(incompleteSources.WritersBefore(state.RecentJob));
+                dto.IsHeldBack = writers.Count > 0;
+            }
+            else if (reason != ScheduleReason.JobInProgress)
+            {
+                writers.UnionWith(RuleChain.IncompleteWriters(rule.Id, rule.Operation, rules, dependencies)
+                    .Select(r => r.Id));
+                dto.IsHeldBack = writers.Count > 0;
+                if (!dto.IsHeldBack && due.Contains(rule.Id))
+                {
+                    writers.UnionWith(await RuleChain.FindActiveWritersAsync(
+                        _context, rule.Id, dependencies, now, cancellationToken));
+                    // These get their job first, or wait themselves.
+                    writers.UnionWith(dependencies.WritersOf(rule.Id)
+                        .Where(id => due.Contains(id) && !dependencies.DependsOn(id, rule.Id)));
+                }
+            }
+
+            dto.WaitsFor = rules.Where(r => writers.Contains(r.Id)).Select(r => r.Name).ToList();
+            list.Add(dto);
+        }
+
+        return list;
     }
 }

@@ -1,6 +1,6 @@
 # Rules that build on each other
 
-Status: **approved on 2026-12-26, steps 1 and 2 implemented, step 3 open.** Ticket: BAK-100. Written against
+Status: **approved on 2026-12-26, implemented.** Ticket: BAK-100. Written against
 `origin/main` at `a897da5`; BAK-98 ("Run now") and BAK-99 (silent agents) are assumed to be merged.
 
 ## Goal
@@ -128,18 +128,45 @@ the day it still can; only D3 in step 3 prevents that)* Of a rule that fails aga
 two failed jobs at most are in the list.
 
 ### Step 3: the chain (server, one migration)
-- [ ] 3.1 The example under "Goal" works from end to end, with a new file reaching the third
-      destination in one pass and in the right order.
-- [ ] 3.2 A run without changes starts nothing, except after an incomplete run. Rules in a cycle run no more often than today, nested
-      folders included.
-- [ ] 3.3 A change is not forgotten when the server restarts, when the next job fails, when it arrives
+- [x] 3.1 The example under "Goal" works from end to end, with a new file reaching the third
+      destination in one pass and in the right order. *(Run with a real agent and rclone, output in the
+      PR; `RuleChainTests.A_change_reaches_the_end_of_the_chain_in_the_right_order`)*
+- [x] 3.2 A run without changes starts nothing, except after an incomplete run. Rules in a cycle run no
+      more often than today, nested folders included. *(`Only_a_change_starts_the_next_rule`,
+      `The_repetition_of_an_interrupted_job_counts_as_a_change`, `Rules_in_a_cycle_do_not_start_each_other`)*
+- [x] 3.3 A change is not forgotten when the server restarts, when the next job fails, when it arrives
       while the dependent rule waits or runs, or when the upstream job is interrupted after copying and
-      its repetition copies nothing.
-- [ ] 3.4 D3 holds: a Sync does not delete after a failed upstream job, "Run now" on the upstream rule
+      its repetition copies nothing. *(`A_change_survives_a_restart_of_the_server`,
+      `A_change_is_still_known_after_a_failed_job`, `A_job_that_waits_covers_the_change`,
+      `A_change_during_a_job_causes_another_one`)*
+- [x] 3.4 D3 holds: a Sync does not delete after a failed upstream job, "Run now" on the upstream rule
       included. It is released by the upstream rule's success, by deleting that rule, by moving one of the
       two to another folder, by "Run now" on the Sync, and by an upstream job that ends with errors. Tested
-      with both kinds of failure: a job that goes back to waiting, and one that has failed for good.
-- [ ] 3.5 Poe shows why a rule is due or held back.
+      with both kinds of failure: a job that goes back to waiting, and one that has failed for good. *(`A_sync_is_held_back_until_the_rule_before_it_succeeds`,
+      `A_sync_is_released`, `SilentJob_HoldsBackASync_ForLongerThanADay`)*
+- [x] 3.5 Poe shows why a rule is due or held back. *(On the rule's card, from `GET rule-states`.
+      `The_state_of_a_rule_says_what_it_waits_for`)*
+
+**Added while implementing:**
+- A Sync job that already waits when the rule before it fails is withdrawn, or its computer would carry it
+  out once it is switched on. One that somebody asks for afterwards stays
+  (`A_sync_that_waits_already_is_withdrawn`). The scheduler therefore creates jobs under the lock with
+  which jobs end (`No_sync_slips_through_while_the_rule_before_it_fails`).
+- No agent gets a Sync job whose source is incomplete, nor can it return to one after a silence. That is
+  decided by the folders of the job, because its rule, the rule before it or an endpoint may have been
+  changed since (`No_agent_gets_a_sync_with_an_incomplete_source`). It includes a folder to which an
+  interrupted job still has to write, although its rule has another destination by now. The exception is
+  a job that somebody asked for when the source was already incomplete (`Job.IncompleteSourceAcceptedAt`),
+  as long as it has not been completed and become incomplete again since. "Run now" also gives that
+  consent to a job that waits already
+  (`Run_now_releases_a_waiting_sync_that_nobody_gets`, `Consent_ends_when_the_source_is_complete_again`).
+- A job without an effect (`Nop`) neither changes nor completes anything, and a rule without one makes no
+  cycle (`A_rule_that_does_nothing_makes_no_cycle`). "Suspend all rules" only concerns jobs that no agent
+  has yet: the others go on with what they were told.
+- The migration takes over the failures from before it: rules whose last job has failed are incomplete.
+- A reader whose job has not started yet is not marked. That job will see the change.
+- If changes keep coming less than 5 minutes apart, the 5 minutes start again each time. The rule then runs
+  when its maximum age has passed, as before.
 
 ## Not included
 

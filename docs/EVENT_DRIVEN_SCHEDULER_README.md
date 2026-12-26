@@ -14,7 +14,7 @@ All code is ready in: `application/Hannibal/Services/Scheduling/`
    - Starts in DRY-RUN mode (safe)
 
 2. **ScheduleCalculator.cs** - Calculates when rules should execute
-   - Based on MaxDestinationAge, MinRetryTime, job state
+   - Based on MaxDestinationAge, MinRetryTime, job state, and changes that other rules made to the source
    
 3. **ScheduledRule.cs** - Rule scheduling state
    - Tracks next execution time and reason
