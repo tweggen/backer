@@ -462,9 +462,13 @@ public class SchedulerDeterminismTests : ApiIntegrationTestBase
             await WaitUntilAsync(() => Task.FromResult(harness.JobInserts.Failed > 0), "no job was ever tried");
 
             harness.JobInserts.Fail = false;
-            harness.Clock.Advance(TimeSpan.FromSeconds(31));
-            await harness.WakeAsync();
-            await WaitUntilAsync(async () => await _countJobsForRuleAsync(ruleId) == 1, "the rule was lost");
+            await WaitUntilAsync(async () =>
+            {
+                // Each time: the scheduler may read the clock only after the first advance.
+                harness.Clock.Advance(TimeSpan.FromSeconds(31));
+                await harness.WakeAsync();
+                return await _countJobsForRuleAsync(ruleId) == 1;
+            }, "the rule was lost");
         }
 
         await Fixture.ResetAsync();

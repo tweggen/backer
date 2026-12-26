@@ -88,13 +88,18 @@ Each step is one ticket and one PR.
       `RunNow_CreatesTheJobAtOnce`, `A_rule_that_reads_what_another_one_is_writing_runs_after_it`,
       `Two_rules_started_in_a_row_are_carried_out_in_this_order`)*
 - [x] 1.7 Nobody reads what is being written, also when several agents ask at the same moment. *(Added in
-      the review. For the same reason an endpoint in use cannot be moved.
+      the review. For the same reason an endpoint in use cannot be moved, also not by an import, only the
+      owner of a job can report it, and an agent that was silent for too long has to stop if its folders
+      are in use by then.
       `Agents_that_ask_at_the_same_time_do_not_get_the_writer_and_the_reader`,
-      `An_endpoint_cannot_move_while_a_job_uses_it`)*
+      `An_endpoint_cannot_move_while_a_job_uses_it`, `FoldersInUseTests`)*
 
 **Two locks:** the scheduler holds back a job for the sake of the order, for one day at most. After that
 the job exists, also while the upstream job is still running. D5 ("a job that is running blocks as long
-as it runs") is then kept by the server when it hands out jobs (`AcquireNextJobAsync`).
+as it runs") is then kept by the server when it hands out jobs (`AcquireNextJobAsync`) and when an agent
+comes back to one (`ReportJobAsync`). The day starts again when the server restarts or somebody edits the
+waiting rule. Not covered: deleting the rule or an endpoint of a running job. The agent stops with its
+next report, seconds later.
 
 ### Step 2: the agent says whether something changed (server and agent)
 - [ ] 2.1 rclone: right for copy and sync, for new, changed, deleted and renamed files, and for a run

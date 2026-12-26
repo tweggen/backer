@@ -127,6 +127,9 @@ public partial class HannibalService
     {
         await _obtainUser();
 
+        await using var transaction = await _context.Database.BeginTransactionAsync(cancellationToken);
+        await _lockFoldersInUseAsync(cancellationToken);
+
         var endpoint = await _endpointsOf(_currentUser!.Id)
             .Include(e => e.Storage)
             .FirstOrDefaultAsync(e => e.Id == id, cancellationToken);
@@ -147,9 +150,7 @@ public partial class HannibalService
          * takes the new one for the one in use.
          */
         if ((updatedEndpoint.StorageId != endpoint.StorageId || updatedEndpoint.Path != endpoint.Path)
-            && await _jobsOf(_currentUser.Id).AnyAsync(
-                j => j.State == Job.JobState.Executing
-                     && (j.SourceEndpointId == id || j.DestinationEndpointId == id), cancellationToken))
+            && await _isEndpointInUseAsync(id, cancellationToken))
         {
             throw new InvalidOperationException(
                 "A job is using this endpoint. Its path and storage can be changed when the job has ended.");
@@ -176,6 +177,13 @@ public partial class HannibalService
         endpoint.Comment = updatedEndpoint.Comment;
 
         await _context.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
         return endpoint;
     }
+
+
+    private Task<bool> _isEndpointInUseAsync(int id, CancellationToken cancellationToken)
+        => _jobsOf(_currentUser!.Id).AnyAsync(
+            j => j.State == Job.JobState.Executing
+                 && (j.SourceEndpointId == id || j.DestinationEndpointId == id), cancellationToken);
 }

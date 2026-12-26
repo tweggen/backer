@@ -295,8 +295,8 @@ public class ConcurrencySafetyTests : ApiIntegrationTestBase
     }
 
     /// <summary>
-    /// A folder can be read and written at the same time after an agent has taken up a
-    /// silent job again (BAK-99). Nobody else may join then, not even to read.
+    /// Should a folder be read and written at the same time after all, nobody else may
+    /// join, not even to read.
     /// </summary>
     [SkippableFact]
     public async Task A_folder_that_is_read_and_written_is_not_handed_out_for_reading()
