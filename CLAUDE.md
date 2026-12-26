@@ -42,8 +42,8 @@ For this repository specifically:
   in `Backer.E2ETests`. Those five are Windows-only by construction, not broken code. Green
   otherwise; all seven suites measured on Linux 2026-12-26 against a local PostgreSQL:
   `Hannibal.Tests` 169 of 171, `WorkerRClone.Tests` 53 of 54 (the opt-in OneDrive check skips),
-  `Tools.Tests` 9 of 9, `WorkerGit.Tests` 28 of 30 (one skips), `Hannibal.IntegrationTests` 206
-  of 206, `BackerAgent.IntegrationTests` 56 of 59, `Backer.E2ETests` 10 of 11. `Hannibal.IntegrationTests`
+  `Tools.Tests` 9 of 9, `WorkerGit.Tests` 28 of 30 (one skips), `Hannibal.IntegrationTests` 211
+  of 211, `BackerAgent.IntegrationTests` 57 of 60, `Backer.E2ETests` 11 of 12. `Hannibal.IntegrationTests`
   and `Backer.E2ETests` skip cleanly with no PostgreSQL — a fully skipped suite also exits 0, so
   confirm they ran before calling integration coverage green.
 - **No CI.** There is no `.github/`, so nothing checks a PR and `NASSAU-PROCESS.md` §9's CI

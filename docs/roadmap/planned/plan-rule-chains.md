@@ -122,9 +122,10 @@ because the source folder does not exist, it has failed, and the rule tries agai
 goes back to waiting, and so does one that could not be started and an ordinary failure of git.
 
 A rule that failed holds up those that read from it like a waiting job does (D5): until it succeeds, for
-one day from its first failure at most, and not within a cycle. *(Found in the review: without this, a Sync deleted files when the job before it had been interrupted and its
-repetition did not find the source)* Of a rule that fails again and again, only the last failed job stays in
-the list.
+one day from its first failure at most, and not within a cycle. *(Found in the review: without this, a Sync
+deleted files when the job before it had been interrupted and its repetition did not find the source. After
+the day it still can; only D3 in step 3 prevents that)* Of a rule that fails again and again, only the last
+two failed jobs at most are in the list.
 
 ### Step 3: the chain (server, one migration)
 - [ ] 3.1 The example under "Goal" works from end to end, with a new file reaching the third
