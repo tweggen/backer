@@ -21,6 +21,9 @@ MSBuildEditorConfig.editorconfig
 # and dev-stack.env, which holds a local login.
 /.dev-stack/
 
+# Written by the agent when it runs in development, with the login in it.
+/BackerAgent/config.json*
+
 # thinktank: what the Cyber installer writes here. Installed state, replaced by version,
 # so the installer owns these and git does not (CYB-219, CYB-371).
 .claude/thinktank-briefing.md

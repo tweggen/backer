@@ -10,6 +10,12 @@
 #endif
 #define AppVer Copy(Build + "+", 1, Pos("+", Build + "+") - 1)
 
+; Written by an agent that ran in the source folder, with the login of whoever built this.
+; Installers up to 1.3.0 contained it (BAK-115).
+#if FileExists(AddBackslash(SourcePath) + ExtractFilePath(Agent) + "config.json")
+  #error There is a config.json in the publish folder of BackerAgent. It contains a login: delete it
+#endif
+
 [Setup]
 AppName=Backer
 AppVersion={#AppVer}
@@ -26,9 +32,16 @@ PrivilegesRequired=admin
 ; If one file of the old .NET stays because it is in use, YourBacker does not start any more.
 CloseApplications=force
 
+[InstallDelete]
+; What installers up to 1.3.0 brought by mistake, see above. The settings of this computer
+; are in ProgramData and stay.
+Type: files; Name: "{app}\service\config.json"
+Type: files; Name: "{app}\service\appsettings.Development*.json"
+
 [Files]
 ; Service binary (publish output from BackerAgent)
 Source: "BackerAgent\bin\Release\net10.0\win-x64\publish\*"; \
+    Excludes: "appsettings.Development*.json"; \
     DestDir: "{app}\service"; \
     Flags: ignoreversion recursesubdirs
 ; Deploy a default appsettings.json into ProgramData\Backer
