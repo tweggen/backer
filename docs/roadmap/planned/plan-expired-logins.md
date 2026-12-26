@@ -39,7 +39,7 @@ account, or replacing `Jwt__Key` for everybody, ends it.
 | | Question | Recommendation |
 |---|---|---|
 | D1 | How long does a login on the website last? | **Decided on 2026-12-26:** 90 days with "Remember me", which is less of a nuisance than 30, and 72 hours without, so that it lasts for a weekend |
-| D2 | Does a new password end all logins? | **Decided:** Yes. Otherwise a stolen login stays valid for up to 90 days. The agents stop at once then, until they are given the new password, and a transfer that is running counts as failed |
+| D2 | Does a new password end all logins? | **Decided:** Yes. Otherwise a stolen login stays valid for up to 90 days. The agents stop at once then, until they are given the new password. A transfer that is running goes on, but counts as failed if that takes more than two minutes (found in the review; ending it is BAK-109) |
 | D3 | Renew the website's login silently instead? | **Decided:** No. That needs a second kind of login, stored on the server, and more code that has to be right. It can be added if logging in every three months is a nuisance |
 | D4 | "Change password" in the same step? | **Decided:** Yes. Without it, D2 helps nobody |
 

@@ -266,7 +266,8 @@ The login page asks the API for a token and keeps it in a cookie. Blazor pages s
 #### Changing the password
 
 On the Account page. It uses Identity's `POST /api/auth/v1/manage/info`. All logins of the account end, and
-the agents stop until the new password is entered in YourBacker.
+the agents get no jobs until the new password is entered in YourBacker. A transfer that is running goes on,
+but the server gives its job up after two minutes without a report.
 
 #### AddTokenHandler
 
@@ -419,7 +420,7 @@ public interface IStaticTokenProvider : ITokenProvider
 **Solution:** 
 - Verify credentials are correct
 - Check token endpoint is accessible
-- Review retry logic limits (now max 10 retries)
+- The agent logs in once for each refused request. Its log says so when the server refuses the password
 
 ---
 

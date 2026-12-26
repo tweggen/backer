@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authentication.BearerToken;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Identity.Data;
 using System;
+using System.Net;
 using System.Net.Http;
 using System.Net.Http.Json;
 using System.Text;
@@ -91,6 +92,12 @@ public class IdentityApiService : IIdentityApiService
         }
         else
         {
+            if (response.StatusCode != HttpStatusCode.BadRequest)
+            {
+                // Not an answer about the input, for example from a proxy while the Api restarts.
+                response.EnsureSuccessStatusCode();
+            }
+
             string? jsonResponse = await response.Content.ReadAsStringAsync();
             var problem = JsonSerializer.Deserialize<RegisterErrorResult>(jsonResponse,
                 new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;

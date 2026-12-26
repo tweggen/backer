@@ -208,7 +208,7 @@ app.MapPost("/api/authb/v1/token", async (
     UserManager<IdentityUser> userManager,
     ITokenService tokenService,
     LoginRequest loginRequest,
-    [FromQuery] double? lifetimeSeconds) =>
+    [FromQuery] long? lifetimeSeconds) =>
     {
         var user = await userManager.FindByEmailAsync(loginRequest.Email);
         if (user == null || !await userManager.CheckPasswordAsync(user, loginRequest.Password))
@@ -217,8 +217,8 @@ app.MapPost("/api/authb/v1/token", async (
         }
 
         var lifetime = TimeSpan.FromSeconds(Math.Clamp(
-            lifetimeSeconds ?? ITokenService.DefaultLifetime.TotalSeconds,
-            1, ITokenService.MaxLifetime.TotalSeconds));
+            lifetimeSeconds ?? (long)ITokenService.DefaultLifetime.TotalSeconds,
+            1, (long)ITokenService.MaxLifetime.TotalSeconds));
         var token = tokenService.CreateToken(user, lifetime);
         Results<Ok<AccessTokenResponse>, EmptyHttpResult, ProblemHttpResult, UnauthorizedHttpResult>
             result = TypedResults.Ok(new AccessTokenResponse

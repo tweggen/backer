@@ -120,9 +120,9 @@ public class TokenEndpointTests : ApiIntegrationTestBase
     [SkippableTheory]
     [InlineData(72 * 3600, 72 * 3600)]
     [InlineData(90 * 24 * 3600, 90 * 24 * 3600)]
-    [InlineData(1e12, 90 * 24 * 3600)]
+    [InlineData(long.MaxValue, 90 * 24 * 3600)]
     [InlineData(-5, 1)]
-    public async Task A_login_lasts_as_long_as_asked_for_but_90_days_at_most(double asked, int expected)
+    public async Task A_login_lasts_as_long_as_asked_for_but_90_days_at_most(long asked, int expected)
     {
         await ArrangeAsync();
         var email = UniqueEmail("token-lifetime");
@@ -130,7 +130,7 @@ public class TokenEndpointTests : ApiIntegrationTestBase
         using var client = Api.CreateApiClient();
 
         var response = await client.PostAsJsonAsync(
-            FormattableString.Invariant($"/api/authb/v1/token?lifetimeSeconds={asked:F0}"),
+            $"/api/authb/v1/token?lifetimeSeconds={asked}",
             new LoginRequest { Email = email, Password = Password });
 
         var answer = await response.Content.ReadFromJsonAsync<AccessTokenResponse>();
@@ -157,6 +157,10 @@ public class TokenEndpointTests : ApiIntegrationTestBase
         var tooSimple = await client.ChangePasswordAsync(Password, "simple", CancellationToken.None);
         tooSimple.Result.Should().BeOfType<ValidationProblem>()
             .Which.ProblemDetails.Errors.Should().NotBeEmpty();
+        using var noApi = new HttpClient(new ProxyWithoutApi()) { BaseAddress = new Uri("https://localhost") };
+        await FluentActions.Awaiting(() => new IdentityApiService(noApi)
+                .ChangePasswordAsync(Password, newPassword, CancellationToken.None))
+            .Should().ThrowAsync<HttpRequestException>("the page shows only this one to the user");
         (await LoginWorksAsync(Password)).Should().BeTrue();
         (await http.GetAsync("/api/hannibal/v1/storages")).StatusCode.Should().Be(HttpStatusCode.OK);
 
@@ -166,6 +170,14 @@ public class TokenEndpointTests : ApiIntegrationTestBase
         (await http.GetAsync("/api/hannibal/v1/storages")).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
         (await LoginWorksAsync(Password)).Should().BeFalse();
         (await LoginWorksAsync(newPassword)).Should().BeTrue();
+    }
+
+
+    private sealed class ProxyWithoutApi : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadGateway)
+                { Content = new StringContent("<html>Bad Gateway</html>") });
     }
 
 

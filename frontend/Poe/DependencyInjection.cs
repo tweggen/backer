@@ -33,7 +33,10 @@ internal class FrontendHttpRedirectHandler : DelegatingHandler
          */
         if (response.StatusCode == HttpStatusCode.Unauthorized && response.Headers.WwwAuthenticate.Count > 0)
         {
-            // While a page is rendered for the first time, this throws, and that is the redirect.
+            /*
+             * While a page is rendered for the first time, this throws, and the pages
+             * catch it. They ask again as soon as they are connected to the browser.
+             */
             _navigation.NavigateTo($"{_basePath.Value}/login", forceLoad: true);
 
             /*
