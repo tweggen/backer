@@ -348,10 +348,10 @@ public partial class HannibalService
 
         foreach (var exp in storages)
         {
-            if (string.IsNullOrWhiteSpace(exp.UriSchema))
+            // The endpoints of both would end up in one of them.
+            if (idMap.ContainsKey(exp.UriSchema))
             {
-                result.Warnings.Add($"Skipping storage with empty UriSchema");
-                continue;
+                throw new ArgumentException($"The configuration contains two storages with the name '{exp.UriSchema}'.");
             }
 
             var existing = await _storagesOf(_currentUser.Id)
@@ -391,6 +391,9 @@ public partial class HannibalService
                     CreatedAt = DateTime.UtcNow,
                     UpdatedAt = DateTime.UtcNow
                 };
+
+                // Refuses the whole import: ReplaceAll has already deleted what a skipped storage would replace.
+                await _validateNameAsync(storage, null, _currentUser.Id, cancellationToken);
 
                 _context.Storages.Add(storage);
                 await _context.SaveChangesAsync(cancellationToken); // Save to get ID

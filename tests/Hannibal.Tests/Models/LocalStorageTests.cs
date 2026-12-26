@@ -59,44 +59,34 @@ public class LocalStorageTests
     {
         var build = () => LocalStorage.RCloneUri(_storage(basePath), path);
 
-        build.Should().Throw<LocalStorageException>().WithMessage(message);
+        build.Should().Throw<UnusableStorageException>().WithMessage(message);
     }
 
 
-    [Fact]
-    public void RCloneUri_RefusesANameThatRcloneTakesForAPath()
+    /// <summary>
+    /// rclone would take such a name for a folder or a drive of this computer, and
+    /// a backup would never reach the cloud.
+    /// </summary>
+    [Theory]
+    [InlineData("local", "/srv/data", "/srv/data")]
+    [InlineData("onedrive", "/Backups", "")]
+    [InlineData("onedrive", "", "")]
+    [InlineData("dropbox", "D", "")]
+    [InlineData("smb", "D:/x", "nas")]
+    public void RCloneUri_RefusesANameThatIsNone(string technology, string name, string host)
     {
         var build = () => LocalStorage.RCloneUri(
-            new Storage { Technology = "local", UriSchema = "/srv/data", Host = "/srv/data" }, "Documents");
+            new Storage { Technology = technology, UriSchema = name, Host = host }, "Documents");
 
-        build.Should().Throw<LocalStorageException>().WithMessage("*name*");
+        build.Should().Throw<UnusableStorageException>().WithMessage($"*'{technology}' needs another name*website*");
     }
 
 
-    /// <summary>Compared with what rclone 1.69.0 says to "name:/x", but for the single letters.</summary>
-    [Theory]
-    [InlineData("mypc", true)]
-    [InlineData("Büro PC", true)]
-    [InlineData("a.b+c@d_e-f", true)]
-    [InlineData("a - b-", true)]
-    [InlineData("日本", true)]
-    [InlineData("7", true)]
-    [InlineData("", false)]
-    [InlineData("-a", false)]
-    [InlineData(" a", false)]
-    [InlineData("ab ", false)]
-    [InlineData("ab\n", false)]
-    [InlineData("a:b", false)]
-    [InlineData("a,b", false)]
-    [InlineData("a[b", false)]
-    [InlineData("u\u0308ber", false)]
-    [InlineData("/srv/data", false)]
-    [InlineData("D:/data", false)]
-    [InlineData(@"D\data", false)]
-    [InlineData("D", false)]
-    [InlineData("x", false)]
-    public void NameError_FollowsRclone(string name, bool isAccepted)
-        => (LocalStorage.NameError(name) == null).Should().Be(isAccepted);
+    /// <summary>The web page used to ask for a path here, and it leads to that folder.</summary>
+    [Fact]
+    public void RCloneUri_KeepsAnOldNameOfALocalStorageWithoutBasePath()
+        => LocalStorage.RCloneUri(new Storage { Technology = "local", UriSchema = "D" }, "Documents")
+            .Should().Be("D:/Documents");
 
 
     private static Storage _storage(string basePath)

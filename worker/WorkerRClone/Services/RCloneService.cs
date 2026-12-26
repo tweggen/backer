@@ -889,7 +889,7 @@ public class RCloneService : BackgroundService
         if (LocalStorage.HasBasePath(storage)
             && LocalStorage.IsWindowsBasePath(storage.Host) != OperatingSystem.IsWindows())
         {
-            throw new LocalStorageException($"The base path '{storage.Host}' of the storage '{storage.UriSchema}' is not one of this computer.");
+            throw new UnusableStorageException($"The base path '{storage.Host}' of the storage '{storage.UriSchema}' is not one of this computer.");
         }
 
         EndpointState es = new()
@@ -1088,7 +1088,7 @@ public class RCloneService : BackgroundService
                 var reportRes = await hannibalService.ReportJobAsync(new()
                     {
                         JobId = job.Id, State = Job.JobState.DoneFailure, Owner = _ownerId,
-                        Terminal = e is LocalStorageException
+                        Terminal = e is UnusableStorageException
                     },
                     cancellationToken);
             }

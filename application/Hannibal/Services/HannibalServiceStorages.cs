@@ -1,4 +1,3 @@
-using System.Text.RegularExpressions;
 using Hannibal.Models;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
@@ -8,24 +7,14 @@ namespace Hannibal.Services;
 
 public partial class HannibalService
 {
-    private static readonly Regex _gitUriSchemaPattern = new(@"^[a-z0-9][a-z0-9_-]*$", RegexOptions.Compiled);
-
     /**
      * The codebase's first storage validation (plan-git-repo-storage.md Gate
      * A). Technology must be one of the known technologies; a git storage
-     * additionally needs a real Host and a UriSchema that is well-formed and
-     * unique per user, because UriSchema becomes both the rclone remote name
-     * (for rclone technologies) and the git worker's cache directory name.
+     * additionally needs a real Host.
      * Throws ArgumentException naming the offending field - Api/Program.cs
      * maps that to a 400 with the message.
      */
-    private async Task _validateStorageAsync(
-        string technology,
-        string? host,
-        string? uriSchema,
-        string userId,
-        int? excludeId,
-        CancellationToken cancellationToken)
+    private static void _validateStorage(string technology, string? host)
     {
         if (!Technologies.GetTechnologies().Contains(technology))
         {
@@ -50,19 +39,29 @@ public partial class HannibalService
             throw new ArgumentException(
                 $"Host '{host}' must be an absolute http/https URL or an absolute filesystem root for a git storage.");
         }
-
-        if (string.IsNullOrEmpty(uriSchema) || !_gitUriSchemaPattern.IsMatch(uriSchema))
-        {
-            throw new ArgumentException(
-                $"UriSchema '{uriSchema}' must match ^[a-z0-9][a-z0-9_-]*$ for a git storage.");
-        }
-
-        await _requireUnusedNameAsync(uriSchema, userId, excludeId, cancellationToken);
     }
 
-    private async Task _requireUnusedNameAsync(
-        string uriSchema, string userId, int? excludeId, CancellationToken cancellationToken)
+    /**
+     * A storage that keeps its name is not checked: the web page used to ask
+     * for a path where the name belongs, or for nothing at all, and such a
+     * storage must stay editable and get its new tokens.
+     *
+     * The name has to be unique because it is that of the rclone remote, and
+     * because an exported configuration refers to a storage by its name. With
+     * two of the same name, files would go to the wrong one.
+     */
+    private async Task _validateNameAsync(
+        Storage storage, Storage? existing, string userId, CancellationToken cancellationToken)
     {
+        if (existing?.Technology == storage.Technology && existing.UriSchema == storage.UriSchema)
+        {
+            return;
+        }
+
+        _throwOnError(StorageName.Error(storage.Technology, storage.UriSchema));
+
+        var excludeId = existing?.Id;
+        var uriSchema = storage.UriSchema;
         var collision = await _storagesOf(userId).AnyAsync(
             s => (!excludeId.HasValue || s.Id != excludeId.Value)
                  && s.UriSchema.ToLower() == uriSchema.ToLower(),
@@ -70,30 +69,18 @@ public partial class HannibalService
         if (collision)
         {
             throw new ArgumentException(
-                $"The name (UriSchema) '{uriSchema}' is already used by another storage of this user.");
+                $"The storage name '{uriSchema}' is already used by another storage of this user.");
         }
     }
 
-    /**
-     * A storage that keeps its name and base path is not checked: the web page
-     * used to ask for a path where the name belongs, and such a storage must
-     * stay editable.
-     *
-     * The name has to be unique because an exported configuration refers to a
-     * storage by its name. With two of the same name, an import would put the
-     * endpoints of one below the base path of the other.
-     */
-    private async Task _validateLocalStorageAsync(
-        Storage storage, Storage? existing, string userId, CancellationToken cancellationToken)
+    private static void _validateBasePath(Storage storage, Storage? existing)
     {
         if (storage.Technology != LocalStorage.Technology)
         {
             return;
         }
 
-        if (existing?.Technology == LocalStorage.Technology
-            && existing.UriSchema == storage.UriSchema
-            && existing.Host == storage.Host)
+        if (existing?.Technology == LocalStorage.Technology && existing.Host == storage.Host)
         {
             return;
         }
@@ -105,9 +92,9 @@ public partial class HannibalService
                 "The base path cannot be removed. If the paths shall start at the root, enter / on Linux or C:/ on Windows.");
         }
 
-        _throwOnError(LocalStorage.NameError(storage.UriSchema));
+        // An old name that is a path works without a base path only, see LocalStorage.RCloneUri.
+        _throwOnError(StorageName.Error(storage.Technology, storage.UriSchema));
         _throwOnError(LocalStorage.BasePathError(storage.Host));
-        await _requireUnusedNameAsync(storage.UriSchema, userId, existing?.Id, cancellationToken);
     }
 
     private static void _throwOnError(string? error)
@@ -158,9 +145,9 @@ public partial class HannibalService
         storage.ClientId = "";
         storage.ClientSecret = "";
 
-        await _validateStorageAsync(
-            storage.Technology, storage.Host, storage.UriSchema, storage.UserId, null, cancellationToken);
-        await _validateLocalStorageAsync(storage, null, storage.UserId, cancellationToken);
+        _validateStorage(storage.Technology, storage.Host);
+        _validateBasePath(storage, null);
+        await _validateNameAsync(storage, null, storage.UserId, cancellationToken);
 
         await _context.Storages.AddAsync(storage, cancellationToken);
         await _context.SaveChangesAsync(cancellationToken);
@@ -241,10 +228,9 @@ public partial class HannibalService
             throw new InvalidDataException($"Unable to change user id");
         }
 
-        await _validateStorageAsync(
-            updatedStorage.Technology, updatedStorage.Host, updatedStorage.UriSchema, storage.UserId, id,
-            cancellationToken);
-        await _validateLocalStorageAsync(updatedStorage, storage, storage.UserId, cancellationToken);
+        _validateStorage(updatedStorage.Technology, updatedStorage.Host);
+        _validateBasePath(updatedStorage, storage);
+        await _validateNameAsync(updatedStorage, storage, storage.UserId, cancellationToken);
 
         // Track if tokens changed for reauthentication notification.
         // Note that clearing a previously set token (OAuth2 disconnect) counts
@@ -282,6 +268,9 @@ public partial class HannibalService
             credentialsChanged = true;
         }
 
+        // The agents start rclone with the names. One that does not know a name reads all storages again.
+        bool nameChanged = storage.UriSchema != updatedStorage.UriSchema;
+
         // Update common fields
         storage.Technology = updatedStorage.Technology;
         storage.UriSchema = updatedStorage.UriSchema;
@@ -309,11 +298,11 @@ public partial class HannibalService
         
         /*
          * At this point we must inform the local instances that the storage
-         * config has changed - if tokens or credentials actually changed
+         * config has changed - if tokens, credentials or the name actually changed
          */
-        if (credentialsChanged)
+        if (credentialsChanged || nameChanged)
         {
-            _logger.LogInformation($"Storage {storage.Id} ({storage.Technology}) credentials updated, notifying agents");
+            _logger.LogInformation($"Storage {storage.Id} ({storage.Technology}) credentials or name updated, notifying agents");
             await _hannibalHub.NotifyUserAsync(
                 userId, "StorageReauthenticated", storage.UriSchema);
         }

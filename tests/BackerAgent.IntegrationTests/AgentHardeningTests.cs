@@ -350,8 +350,17 @@ public class AgentHardeningTests
             ConfigureServices = services => _answerTokenRequests(services, storage, name => $"new-{name}", out requests)
         });
         var provider = agent.Services.GetRequiredService<IStorageProviderFactory>().GetProvider(technology);
+        // The user has renamed it since the agent read it.
+        agent.Hannibal.GetStorageAsync(storage.Id, Arg.Any<CancellationToken>())
+            .Returns(new Storage(storage) { UriSchema = "renamed" });
 
         await provider.InitializeAsync(new StorageState { Storage = storage }, CancellationToken.None);
+
+        await agent.Hannibal.Received(1).UpdateStorageAsync(
+            storage.Id,
+            Arg.Is<Storage>(s => s.UriSchema == "renamed" && s.AccessToken == "new-access-token"
+                                 && s.RefreshToken == storage.RefreshToken && s.ExpiresAt == storage.ExpiresAt),
+            Arg.Any<CancellationToken>());
 
         storage.AccessToken.Should().Be("new-access-token");
         var sent = requests.Should().ContainSingle().Subject.Parameters

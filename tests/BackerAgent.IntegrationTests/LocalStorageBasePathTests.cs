@@ -35,7 +35,7 @@ public class LocalStorageBasePathTests
         }
         else
         {
-            await create.Should().ThrowAsync<LocalStorageException>().WithMessage("*not one of this computer*");
+            await create.Should().ThrowAsync<UnusableStorageException>().WithMessage("*not one of this computer*");
         }
     }
 
