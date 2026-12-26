@@ -43,9 +43,14 @@ public sealed class GitWorkerService : BackgroundService
     /**
      * Plan §6 "Heartbeat" / Gate D AC8: comfortably under both the ≤30s
      * requirement and the server's 120s timeout
-     * (HannibalServiceJobs.cs:205-222).
+     * (JobReporting). internal so a test does not have to wait that long.
      */
-    private static readonly TimeSpan _heartbeatInterval = TimeSpan.FromSeconds(25);
+    internal TimeSpan _heartbeatInterval = TimeSpan.FromSeconds(25);
+
+    /** After a failed report, the next one follows sooner. */
+    internal TimeSpan _retryInterval = TimeSpan.FromSeconds(5);
+
+    internal TimeSpan _maxSilence = JobReporting.AgentGivesUpAfter;
 
     /** Safety-net poll, mirroring RCloneService._jobPollInterval (RCloneService.cs:67). */
     private static readonly TimeSpan _jobPollInterval = TimeSpan.FromSeconds(120);
@@ -270,6 +275,7 @@ public sealed class GitWorkerService : BackgroundService
         try
         {
             Job? job;
+            var acquiredAt = DateTime.UtcNow;
             using (var scope = _serviceScopeFactory.CreateScope())
             {
                 var hannibalService = scope.ServiceProvider.GetRequiredService<IHannibalServiceClient>();
@@ -291,7 +297,7 @@ public sealed class GitWorkerService : BackgroundService
                 return;
             }
 
-            _startJob(job);
+            _startJob(job, acquiredAt);
         }
         catch (Exception e)
         {
@@ -299,7 +305,7 @@ public sealed class GitWorkerService : BackgroundService
         }
     }
 
-    private void _startJob(Job job)
+    private void _startJob(Job job, DateTime acquiredAt)
     {
         var cts = new CancellationTokenSource();
         lock (_lo)
@@ -312,13 +318,13 @@ public sealed class GitWorkerService : BackgroundService
         // Deliberately not awaited here and not tied to the host's
         // stoppingToken: cancellation for one job is driven by its own cts
         // (abort, or StopAsync below), not by the acquisition loop's token.
-        _ = Task.Run(() => _runJobAsync(job, cts));
+        _ = Task.Run(() => _runJobAsync(job, acquiredAt, cts));
     }
 
-    private async Task _runJobAsync(Job job, CancellationTokenSource cts)
+    private async Task _runJobAsync(Job job, DateTime acquiredAt, CancellationTokenSource cts)
     {
         using var heartbeatStop = new CancellationTokenSource();
-        var heartbeatTask = _runHeartbeatLoopAsync(job.Id, cts, heartbeatStop.Token);
+        var heartbeatTask = _runHeartbeatLoopAsync(job.Id, acquiredAt, cts, heartbeatStop.Token);
 
         try
         {
@@ -347,6 +353,10 @@ public sealed class GitWorkerService : BackgroundService
             _logger.LogInformation(
                 "GitWorkerService: job {JobId} finished as {State} (terminal={Terminal}): {Message}",
                 job.Id, state, terminal, result.Message);
+
+            // Nothing writes any more, so it is no longer up to the heartbeat to end the job.
+            heartbeatStop.Cancel();
+            await heartbeatTask;
             await _reportAsync(job.Id, state, cts.Token, terminal, result.Changed);
         }
         catch (OperationCanceledException) when (cts.IsCancellationRequested)
@@ -380,16 +390,40 @@ public sealed class GitWorkerService : BackgroundService
      * call runs (Gate D AC8's mechanism). Stops as soon as either the job's
      * own token fires (abort/shutdown) or <paramref name="stopToken"/> does
      * (normal completion, signalled by the caller's finally block).
+     *
+     * If the server cannot be reached or refuses our password for as long as it
+     * waits for a report, the job ends: somebody else may then get its repetition.
      */
-    private async Task _runHeartbeatLoopAsync(int jobId, CancellationTokenSource jobCts, CancellationToken stopToken)
+    private async Task _runHeartbeatLoopAsync(
+        int jobId, DateTime lastAcceptedAt, CancellationTokenSource jobCts, CancellationToken stopToken)
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(jobCts.Token, stopToken);
         try
         {
+            var delay = _heartbeatInterval;
+            var silenceWatch = new SilenceWatch();
             while (true)
             {
-                await Task.Delay(_heartbeatInterval, linked.Token);
-                var result = await _reportAsync(jobId, Job.JobState.Executing, CancellationToken.None);
+                silenceWatch.Tick(DateTime.UtcNow);
+                await Task.Delay(delay, linked.Token);
+                silenceWatch.Tick(DateTime.UtcNow);
+                using var timeout = new CancellationTokenSource(JobReporting.ReportTimeout);
+                var reportedAt = DateTime.UtcNow;
+                var result = await _reportAsync(jobId, Job.JobState.Executing, timeout.Token);
+                silenceWatch.Tick(DateTime.UtcNow);
+                delay = result == null ? _retryInterval : _heartbeatInterval;
+                if (result != null)
+                {
+                    lastAcceptedAt = reportedAt;
+                }
+                else if (silenceWatch.IsTooLong(lastAcceptedAt, _maxSilence) && !stopToken.IsCancellationRequested)
+                {
+                    _logger.LogWarning(
+                        "GitWorkerService: the server has not accepted a report of job {JobId} for too long, stopping it.",
+                        jobId);
+                    jobCts.Cancel();
+                }
+
                 if (result?.Status == -1 && !stopToken.IsCancellationRequested)
                 {
                     _logger.LogWarning(

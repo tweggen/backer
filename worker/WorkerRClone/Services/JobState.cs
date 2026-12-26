@@ -7,6 +7,7 @@ namespace WorkerRClone.Services;
 public class JobState
 {
     public required Job Job;
+    public required DateTime AcquiredAt;
     public required HttpClient HttpClient;
     public required RCloneClient RCloneClient;
 

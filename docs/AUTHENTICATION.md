@@ -266,8 +266,9 @@ The login page asks the API for a token and keeps it in a cookie. Blazor pages s
 #### Changing the password
 
 On the Account page. It uses Identity's `POST /api/auth/v1/manage/info`. All logins of the account end, and
-the agents get no jobs until the new password is entered in YourBacker. A transfer that is running goes on,
-but the server gives its job up after two minutes without a report.
+the agents get no jobs until the new password is entered in YourBacker. The server gives a job up after two
+minutes without a report. Shortly before that the agent ends the transfer by itself (`JobReporting`), as it
+does when the server cannot be reached: another agent may get the repetition.
 
 #### AddTokenHandler
 

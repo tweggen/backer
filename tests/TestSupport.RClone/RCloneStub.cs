@@ -30,9 +30,9 @@ namespace TestSupport.RClone;
 /// double for these tests, but it does not by itself prove the field names
 /// match a real rclone. Confirming that needs an opt-in test against a real
 /// binary, in the style of the existing live OneDrive check. Until then, treat
-/// agreement with rclone as asserted, not verified - and note that
-/// <c>JobListResult</c> reads <c>running_ids</c> / <c>jobsids</c>, spellings
-/// this stub reproduces without having checked them against rclone.</para>
+/// agreement with rclone as asserted, not verified. That is how "Stop" could do
+/// nothing for months: agent and stub both had field names that rclone does not
+/// know (BAK-108).</para>
 /// </summary>
 public sealed class RCloneStub : IAsyncDisposable
 {
@@ -59,6 +59,20 @@ public sealed class RCloneStub : IAsyncDisposable
         _login = $"{username}:{password}";
         _expectedAuthHeader =
             "Basic " + Convert.ToBase64String(Encoding.UTF8.GetBytes(_login));
+    }
+
+    /// <summary>
+    /// Whether a transfer may still be writing.
+    /// </summary>
+    public bool IsAnyJobRunning
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _jobs.Values.Any(j => !j.Finished);
+            }
+        }
     }
 
     /// <summary>
@@ -289,6 +303,11 @@ public sealed class RCloneStub : IAsyncDisposable
                 }
 
                 job.Poll();
+                if (job.IsForgotten)
+                {
+                    throw new StubRequestException($"job not found: {jobId}");
+                }
+
                 return job.ToStatusJson();
             }
         });
@@ -306,36 +325,6 @@ public sealed class RCloneStub : IAsyncDisposable
 
                 job.Stop();
                 return new JsonObject();
-            }
-        });
-
-        Map(app, "/job/list", _ =>
-        {
-            lock (_lock)
-            {
-                var all = new JsonArray();
-                var running = new JsonArray();
-                var finished = new JsonArray();
-
-                foreach (var job in _jobs.Values.OrderBy(j => j.Id))
-                {
-                    all.Add(JsonValue.Create(job.Id));
-                    (job.Finished ? finished : running).Add(JsonValue.Create(job.Id));
-                }
-
-                /*
-                 * These four names are the ones JobListResult declares. Only
-                 * one spelling is emitted on purpose: sending both 'jobids'
-                 * and 'jobsids' would paper over the open question of which
-                 * one real rclone uses instead of leaving it visible.
-                 */
-                return new JsonObject
-                {
-                    ["executeId"] = "stub-execute-id",
-                    ["jobsids"] = all,
-                    ["running_ids"] = running,
-                    ["finished_ids"] = finished
-                };
             }
         });
 
@@ -495,6 +484,8 @@ public sealed class RCloneStub : IAsyncDisposable
         private readonly DateTimeOffset _startedAt = DateTimeOffset.UtcNow;
         private int _polls;
         private bool _stopped;
+        private int _pollsSinceStop;
+        private int _finishedPolls;
 
         public StubJob(int id, StubJobBehaviour behaviour)
         {
@@ -510,10 +501,19 @@ public sealed class RCloneStub : IAsyncDisposable
 
         public bool StatsFail => _behaviour.StatsFail;
 
+        public bool IsForgotten => _finishedPolls > _behaviour.ForgetAfterPolls;
+
         public void Poll()
         {
             if (Finished)
             {
+                _finishedPolls++;
+                return;
+            }
+
+            if (_stopped)
+            {
+                Finished = _pollsSinceStop++ >= _behaviour.StopAfterPolls;
                 return;
             }
 
@@ -531,11 +531,7 @@ public sealed class RCloneStub : IAsyncDisposable
             _polls++;
         }
 
-        public void Stop()
-        {
-            Finished = true;
-            _stopped = true;
-        }
+        public void Stop() => _stopped = !Finished;
 
         public JsonObject ToStatusJson()
         {

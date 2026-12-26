@@ -67,26 +67,6 @@ public class RCloneClient
     }
 
 
-    public async Task<JobListResult> GetJobListAsync(CancellationToken cancellationToken)
-    {
-        JobListParams jobListParams = new();
-        
-        JsonContent content = JsonContent.Create(jobListParams, typeof(JobListParams), new MediaTypeHeaderValue("application/json"));
-        var response = await _httpClient.PostAsync("/job/list", content, cancellationToken);
-        if (response.IsSuccessStatusCode)
-        {
-            string responseString = await response.Content.ReadAsStringAsync(cancellationToken);
-            return JsonSerializer.Deserialize<JobListResult>(
-                responseString, 
-                new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
-        }
-        else
-        {
-            throw new Exception(await response.Content.ReadAsStringAsync(cancellationToken));
-        }
-    }
-
-
     public async Task StopJobAsync(int jobId, CancellationToken cancellationToken)
     {
         StopJobParams stopJobParams = new()
