@@ -30,7 +30,7 @@ systemctl --user list-units >/dev/null
 
 step "Install $VERSION"
 sudo apt-get update -qq
-sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "$DEB" >/dev/null
+sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends "$DEB" >/dev/null
 [ "$(dpkg-query -W -f '${Version}' backer)" = "$VERSION" ]
 systemd-analyze --user verify /usr/lib/systemd/user/$UNIT
 
@@ -53,8 +53,8 @@ systemctl --user is-active --quiet $UNIT || fail "the agent did not start"
 systemctl --user is-enabled --quiet $UNIT || fail "the agent will not start at the next login"
 ANSWER="$(agent /version)"
 echo "$ANSWER"
-[[ "$ANSWER" == *"\"${VERSION%%+*}\""* ]] || fail "another version"
-[[ "$VERSION" != *+git* || "$ANSWER" == *"\"${VERSION##*.}"* ]] || fail "another commit"
+[[ "$ANSWER" == *"\"${VERSION%%[+~]*}\""* ]] || fail "another version"
+[[ "$VERSION" != *git* || "$ANSWER" == *"\"${VERSION##*.}"* ]] || fail "another commit"
 /opt/backer/contrib/rclone version | head -1
 
 step "Only this computer can reach it"

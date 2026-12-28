@@ -4,7 +4,8 @@
 # rclone. The counterpart of BackerInstaller.iss. The result is in dist/.
 #
 # The version is that of Directory.Build.props. On any other commit than the one tagged with
-# it, the time and the id of the commit follow, so that a later build is always an update.
+# it, the time and the id of the commit follow. For dpkg, 1.4.0~git… comes before 1.4.0, and
+# 1.4.0+git… after it, so that a later build is always an update.
 #
 # Needs the .NET SDK, curl, dpkg-deb and fakeroot.
 set -euo pipefail
@@ -20,7 +21,9 @@ FILES=packaging/debian
 COMMIT="$(git rev-parse HEAD)"
 VERSION="$(sed -n 's|.*<Version>\(.*\)</Version>.*|\1|p' Directory.Build.props)"
 if ! git tag --points-at HEAD | grep -qxF "v$VERSION"; then
-    VERSION+="+git$(TZ=UTC git show -s --format=%cd --date=format-local:%Y%m%d%H%M%S HEAD).${COMMIT:0:7}"
+    SIGN='~'
+    if git merge-base --is-ancestor "v$VERSION" HEAD 2>/dev/null; then SIGN='+'; fi
+    VERSION+="${SIGN}git$(TZ=UTC git show -s --format=%cd --date=format-local:%Y%m%d%H%M%S HEAD).${COMMIT:0:7}"
 fi
 echo "==> backer $VERSION"
 
@@ -70,7 +73,7 @@ done
 # dpkg gives the folders of the system the modes that they have here.
 find "$STAGE" -type d -exec chmod 755 {} +
 find "$STAGE" -type f -exec chmod 644 {} +
-chmod 755 "$STAGE"/opt/backer/{service/BackerAgent,control/YourBacker,contrib/rclone}
+chmod 755 "$STAGE"/opt/backer/{service/{BackerAgent,createdump},control/{YourBacker,createdump},contrib/rclone}
 
 SIZE="$(du -sk "$STAGE" | cut -f1)"
 mkdir "$STAGE/DEBIAN"

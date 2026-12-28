@@ -21,7 +21,7 @@ public partial class App : Application
     /// </summary>
     private const string ConfigureArgument = "--configure";
 
-    // Held by the YourBacker of this user that shows the tray icon.
+    // On Linux, held by the YourBacker of this user that shows the tray icon.
     private Mutex? _trayMutex;
 
     private TrayIcon? _trayIcon;
@@ -51,9 +51,13 @@ public partial class App : Application
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             var isConfiguring = desktop.Args?.Contains(ConfigureArgument) == true;
-            _trayMutex = new Mutex(true, "YourBacker.Tray",
-                new NamedWaitHandleOptions { CurrentUserOnly = true, CurrentSessionOnly = false },
-                out var isFirst);
+            var isFirst = true;
+            if (OperatingSystem.IsLinux())
+            {
+                _trayMutex = new Mutex(true, "YourBacker.Tray",
+                    new NamedWaitHandleOptions { CurrentUserOnly = true, CurrentSessionOnly = false },
+                    out isFirst);
+            }
 
             if (isConfiguring && !isFirst)
             {
@@ -105,9 +109,10 @@ public partial class App : Application
     {
         try
         {
-            using var response = await _http.GetAsync("/status");
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            using var response = await _http.GetAsync("/status", timeout.Token);
         }
-        catch (HttpRequestException)
+        catch (Exception e) when (e is HttpRequestException or OperationCanceledException)
         {
             if (_serviceLauncher.IsSupported)
             {

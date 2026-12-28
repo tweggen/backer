@@ -75,15 +75,16 @@ you, now and at every login, and opens the configuration.
 | State | `systemctl --user status backeragent` |
 | Stop, and not start again at the login | `systemctl --user disable --now backeragent` |
 | Start | open YourBacker, or `systemctl --user enable --now backeragent` |
+| Restart, for another account | `systemctl --user restart backeragent` |
 | Logs | `journalctl --user -u backeragent`, or `~/.local/state/Backer/Logs` |
 | Settings | `~/.config/Backer`: `config.json` is written by YourBacker, an `appsettings.json` of your own can change the defaults |
 | Run while nobody is logged in | `sudo loginctl enable-linger $USER` |
-| Remove | `sudo apt remove backer`. The settings stay, delete `~/.config/Backer` and `~/.local/state/Backer` yourself |
+| Remove | `sudo apt remove backer`. The settings stay, delete `~/.config/Backer` and `~/.local/state/Backer` yourself. Also the choice to have an agent stays: after a new installation it runs again. To end that, disable it as above before you remove the package |
 
 - An update restarts a running agent. Transfers that it interrupts start again later.
 - The agent runs as you, never as root: it can back up what you can read, and restored files are yours.
 - There can be one agent per computer, because its port is fixed. A second user who opens YourBacker
-  sees the agent of the first.
+  sees the agent of the first and can change its settings, as there is no login on that port.
 - After 15 failed starts within three minutes systemd gives up. Opening YourBacker tries again.
 
 ## DI Registration Chain (Program.cs)
