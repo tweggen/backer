@@ -154,3 +154,4 @@ status reports short. The owner reads the first lines.
 This text is compiled. Change its source in the repository `nassau-process`, by PR, never the compiled
 file, and record the reason in thinktank. A rule that is specific
 to one repository goes in that repository's `CLAUDE.md`, not here.
+An edit by hand.
