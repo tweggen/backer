@@ -1,0 +1,29 @@
+name: Process
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  process:
+    name: NASSAU-PROCESS.md was not edited
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      VERSION: v0.2.0
+      SHA256: f04a3ea6b795ea267ebc1e9976fbecb460aead7a14cdb46029e38633c0d692eb
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/bahamas" \
+            "https://github.com/tweggen/nassau-studio/releases/download/$VERSION/bahamas_${VERSION}_linux_amd64"
+          echo "$SHA256  $RUNNER_TEMP/bahamas" | sha256sum --check --strict
+          chmod +x "$RUNNER_TEMP/bahamas"
+          "$RUNNER_TEMP/bahamas" check --digests-only
