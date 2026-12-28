@@ -214,11 +214,15 @@ public class BackupLandscapeTests
             "+pc:q > -nas:b");
     }
 
-    [Fact]
-    public void RuleThatDoesNothing_IsMarkedAndMakesNoCircle_ButItsDestinationStaysRed()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RuleThatDoesNothing_IsMarkedAndMakesNoCircle_ButItsDestinationStaysRed(bool isFirst)
     {
-        var there = _rule("there", _pc, "x", _nas, "x");
-        var back = _rule("back", _nas, "x", _pc, "x");
+        // Lines start with the storage that is first by name.
+        var (original, copy) = isFirst ? (_pc, _nas) : (_nas, _pc);
+        var there = _rule("there", original, "x", copy, "x");
+        var back = _rule("back", copy, "x", original, "x");
         back.Operation = Rule.RuleOperation.Nop;
 
         var landscape = _landscape(there, back);
@@ -228,10 +232,11 @@ public class BackupLandscapeTests
         _circleRules(landscape).Should().BeEmpty();
         landscape.Panels.SelectMany(p => p.Lines).SelectMany(l => l.Arrows)
             .Should().OnlyContain(a => a.Direction != BackupLandscape.Direction.Both);
-        var folder = landscape.Storages.Single(s => s.Storage == _pc).Folders.Single();
+        var folder = landscape.Storages.Single(s => s.Storage == original).Folders.Single();
         folder.Folder.IsWritten.Should().BeTrue();
         folder.WrittenBy.Should().Equal(name);
         folder.ReadBy.Should().Equal("there");
+        landscape.Storages.Single(s => s.Storage == copy).Folders.Single().ReadBy.Should().Equal(name);
     }
 
     [Fact]
