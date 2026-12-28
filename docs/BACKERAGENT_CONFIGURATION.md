@@ -66,6 +66,12 @@ Sources are listed lowest to highest precedence:
 
 ## The agent on Linux (Debian package)
 
+**Do you have an agent on another computer already?** The server gives a job to any agent of your account
+in the right network. It does not know to which computer a storage of the type "local" belongs. In the same
+network, the new agent also gets jobs for the folders of the other computer, and the other way round. A
+path of the other system fails, but one that exists on both computers is used, and a Sync then replaces the
+backup with the files of the wrong computer. Use another account for each computer (BAK-127).
+
 `sudo apt install ./backer_<version>_amd64.deb` installs the agent, YourBacker and rclone to
 `/opt/backer`. Nothing runs yet: open **YourBacker** from the application menu. That starts the agent for
 you, now and at every login, and opens the configuration.
@@ -132,7 +138,7 @@ example `mypc:D:/Data/Documents` (`LocalStorage.RCloneUri`). There is no slash i
 letter, because rclone would take `D:` for a folder. A job fails if the base path is not one of the
 agent's system, such as `D:/Data` on Linux, or if the endpoint's path leaves it. Such a job is not
 queued again; the rule makes its next one after its minimum retry time. With agents on both systems,
-use `Networks` to keep them apart.
+use `Networks` to keep them apart, which works only if they are in different networks.
 
 Agents from before BAK-97 ignore the base path and start at the root, where a Sync could delete files
 in the wrong folder. An agent that knows it therefore asks for jobs with the capabilities
