@@ -4,11 +4,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Process
 
-**How work is done here — tickets, worktrees, implementer and reviewer roles, plans and owner
-approval, PRs, what happens after a merge, safety, where knowledge goes — is
-[`NASSAU-PROCESS.md`](NASSAU-PROCESS.md)**, the studio-wide process shared by every Nassau
-repository. That file is a verbatim copy: change it in `tweggen/cyber` and re-copy, never edit it
-here. This file covers what this repository is and how to build and test it; thinktank covers why.
+@NASSAU-PROCESS.md
+
+That file is the studio-wide process shared by every Nassau repository. Bahamas compiles it from the
+private repository `tweggen/nassau-process`: change it there and run `bahamas upgrade` here, never edit it
+in this repository. This file covers what this repository is and how to build and test it; thinktank covers why.
 For this repository specifically:
 
 - **Tracker:** YouTrack project `BAK`; the state field is **State** — YouTrack's stock name, where

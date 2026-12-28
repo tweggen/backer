@@ -1,0 +1,34 @@
+# Written by bahamas. Do not edit; run bahamas upgrade.
+format = 0
+bahamas = "v0.2.0"
+targets = ["claude-md"]
+tags = []
+
+[source]
+git = "https://github.com/tweggen/nassau-process"
+ref = "main"
+process = "process"
+binding = "bindings/house.toml"
+commit = "80862d362ec649073d84a51380d12beb8484ac91"
+
+[params.github]
+repo = "tweggen/backer"
+
+[process]
+name = "nassau"
+version = "1.0.0"
+output = "NASSAU-PROCESS.md"
+sha256 = "0f45b1edef09acb8fd0b1d62dc495e0da7d54ef4fb92ca2f6ecb15ebf091bbfc"
+
+[binding]
+name = "house"
+sha256 = "f013c07d30df4007418bafc6afa49f36d1ca0ff260bd96573962f7698d129353"
+
+[adapters]
+crew = "363251470a1333701bb4653b3945ccc2ac9a164ce0c0200dccb24d051255f2ea"
+git = "builtin"
+github = "builtin"
+thinktank = "f5996128bdafa2f1e201e363bafa50ef2f2c1f952cf3207be6af0897b878d7c4"
+
+[outputs]
+"NASSAU-PROCESS.md" = "cb5cb698ff22d10a46cf1dcb37930b0644f7444689f0c5f1e14892128d05a35b"

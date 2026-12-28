@@ -1,0 +1,13 @@
+# Where NASSAU-PROCESS.md comes from. Format:
+# https://github.com/tweggen/nassau-studio/blob/main/docs/reference/manifest.md
+format = 0
+targets = ["claude-md"]
+
+[source]
+git = "https://github.com/tweggen/nassau-process"
+ref = "main"
+process = "process"
+binding = "bindings/house.toml"
+
+[params.github]
+repo = "tweggen/backer"
