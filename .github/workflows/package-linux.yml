@@ -1,0 +1,64 @@
+name: Debian package
+
+# Not for every change: publishing two programs with .NET inside takes minutes. For a release
+# tag, on demand, and when the packaging itself changes.
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - packaging/debian/**
+      - .github/workflows/package-linux.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Build, install, start, update, remove
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: recursive
+          # For the tag, and the commit of the branch instead of a merge that nobody has.
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      # A tag that is not the version of the tree would make a package that looks unreleased.
+      - name: The tag is the version
+        if: github.ref_type == 'tag'
+        run: grep -qF "<Version>${GITHUB_REF_NAME#v}</Version>" Directory.Build.props
+      - run: packaging/debian/build-deb.sh
+      - run: packaging/debian/test-deb.sh dist/backer_*.deb
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: backer-deb
+          path: dist/backer_*.deb
+          if-no-files-found: error
+
+  release:
+    name: Attach to the release
+    if: github.ref_type == 'tag'
+    needs: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: backer-deb
+      # The release may exist already, with the Windows installer. If not, it is a draft for the owner.
+      - run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 \
+            || gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "$GITHUB_REF_NAME"
+          gh release upload "$GITHUB_REF_NAME" backer_*.deb --clobber

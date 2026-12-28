@@ -1,0 +1,9 @@
+#!/bin/sh
+set -e
+
+# Stops the agents of all users. An update does not need this, postinst restarts them. The
+# settings in ~/.config/Backer stay, and so does the choice to have an agent: after a new
+# installation it runs again.
+if [ "$1" = remove ] && [ -d /run/systemd/system ]; then
+    deb-systemd-invoke --user stop backeragent.service >/dev/null 2>&1 || true
+fi

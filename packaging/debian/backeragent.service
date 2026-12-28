@@ -1,0 +1,30 @@
+[Unit]
+Description=BackerAgent - runs the backups of this user
+Documentation=https://github.com/tweggen/backer
+
+# A service of the user, not of the system: it reads this user's files, and what it
+# restores belongs to them. An agent of root would take the only port there is.
+ConditionUser=!root
+
+# A start that keeps failing has to end, for instance because another program has port 5931.
+# 15 starts take at least 70 seconds, so a problem that passes does no harm. YourBacker resets
+# this when it launches the agent; by hand: systemctl --user reset-failed backeragent
+StartLimitIntervalSec=180
+StartLimitBurst=15
+
+[Service]
+Type=notify
+ExecStart=/opt/backer/service/BackerAgent
+# Where the agent finds its appsettings.json.
+WorkingDirectory=/opt/backer/service
+
+Restart=on-failure
+RestartSec=5
+
+# To the agent only, which then ends its transfers, reports them to the server and stops rclone
+# and git. .NET gives it 30 seconds for that. What is left after 45 is killed.
+KillMode=mixed
+TimeoutStopSec=45
+
+[Install]
+WantedBy=default.target

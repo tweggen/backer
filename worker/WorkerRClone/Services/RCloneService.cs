@@ -2126,7 +2126,26 @@ public class RCloneService : BackgroundService
          * Initially, we wait for the configuration to arrive.
          */
         _state.SetState(RCloneServiceState.ServiceState.WaitConfig);
-        await _checkConfig();
+
+        /*
+         * Not awaited: it tries to reach the server for up to a minute, or longer if that does
+         * not answer. The agent opens its port, and tells systemd that it is ready, only after
+         * this method.
+         */
+        _ = _firstCheckConfig();
+    }
+
+
+    private async Task _firstCheckConfig()
+    {
+        try
+        {
+            await _checkConfig();
+        }
+        catch (Exception e)
+        {
+            _logger.LogError(e, "RCloneService: Exception while starting.");
+        }
     }
 
 

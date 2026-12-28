@@ -1,0 +1,15 @@
+Package: backer
+Version: @VERSION@
+Section: utils
+Priority: optional
+Architecture: amd64
+Maintainer: Backer <noreply@nassau-records.de>
+Installed-Size: @SIZE@
+Depends: ca-certificates, git (>= 1:2.31), init-system-helpers (>= 1.61), libpam-systemd, systemd, libc6, libgcc-s1, libssl4 | libssl3t64 | libssl3, libstdc++6, libfontconfig1, libice6, libsm6, libx11-6
+Homepage: https://github.com/tweggen/backer
+Description: Backup agent and its desktop control
+ BackerAgent runs the backups that you set up on the Backer website, with rclone
+ and git. YourBacker configures it and shows what it does.
+ .
+ The agent is a systemd service of the user. It is off until a user opens
+ YourBacker; there can be one agent per computer.

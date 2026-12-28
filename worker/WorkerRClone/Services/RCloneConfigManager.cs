@@ -22,25 +22,19 @@ public class RCloneConfigManager
     {
         lock (_lo)
         {
-            string tempPath = path + ".tmp";
-
-            using (var writer = new StreamWriter(tempPath, false, Encoding.UTF8))
+            var content = new StringBuilder();
+            foreach (var remote in _remotes)
             {
-                foreach (var remote in _remotes)
+                content.AppendLine($"[{remote.Key}]");
+                foreach (var kv in remote.Value)
                 {
-                    writer.WriteLine($"[{remote.Key}]");
-                    foreach (var kv in remote.Value)
-                    {
-                        writer.WriteLine($"{kv.Key} = {kv.Value}");
-                    }
-
-                    writer.WriteLine();
+                    content.AppendLine($"{kv.Key} = {kv.Value}");
                 }
+
+                content.AppendLine();
             }
 
-            // Atomic replace
-            File.Copy(tempPath, path, overwrite: true);
-            File.Delete(tempPath);
+            Tools.PrivateFile.Write(path, content.ToString());
         }
     }
 

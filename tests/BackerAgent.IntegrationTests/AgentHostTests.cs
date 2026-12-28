@@ -40,6 +40,23 @@ public class AgentHostTests
             .MatchRegex("""^\{"version":"(?!1\.0\.0")\d+\.\d+\.\d+","commit":"[0-9a-f]{40}"\}$""");
     }
 
+    /// <summary>
+    /// systemd and Windows give a service only so much time to start, and until it has, YourBacker
+    /// cannot reach it.
+    /// </summary>
+    [Fact]
+    public async Task TheAgentStarts_WhileTheServerDoesNotAnswer()
+    {
+        using var factory = await AgentHostFactory.CreateAsync();
+        factory.Hannibal.GetUserAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(new TaskCompletionSource<Microsoft.AspNetCore.Identity.IdentityUser?>().Task);
+
+        using var client = await Task.Run(() => factory.CreateClient()).WaitAsync(TimeSpan.FromSeconds(30));
+
+        (await client.GetAsync("/version")).EnsureSuccessStatusCode();
+        factory.CurrentState.Should().Be(RCloneServiceState.ServiceState.CheckOnline);
+    }
+
     [Fact]
     public async Task StartingTheAgent_SpawnsNoRcloneProcess()
     {

@@ -22,7 +22,8 @@ public class ConfigHelper<TOptions> : IDisposable where TOptions : class, new()
     /// <param name="configDirectory">
     /// Where to look for appsettings/config.json. Leave null for the usual
     /// resolution (the working directory in interactive development, the
-    /// machine config directory when running as a service). Tests pass a
+    /// config directory of the machine when running as a service, on Linux
+    /// that of the user). Tests pass a
     /// throwaway directory so a host under test cannot pick up the real
     /// service configuration of the machine it runs on.
     /// </param>
@@ -43,7 +44,7 @@ public class ConfigHelper<TOptions> : IDisposable where TOptions : class, new()
             else
             {
                 configDirectory = EnvironmentDetector.GetConfigDir(appName);
-                EnvironmentDetector.EnsureDirectory(configDirectory, appName);
+                EnvironmentDetector.EnsureDirectory(configDirectory);
             }
         }
 
@@ -116,10 +117,7 @@ public class ConfigHelper<TOptions> : IDisposable where TOptions : class, new()
                 DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
             });
 
-    // Write atomically: temp file + replace
-        var tempFile = _configFilePath + ".tmp";
-        File.WriteAllText(tempFile, json);
-        File.Move(tempFile, _configFilePath, overwrite: true);
+        PrivateFile.Write(_configFilePath, json);
     }
 
     private static string _sectionName()
