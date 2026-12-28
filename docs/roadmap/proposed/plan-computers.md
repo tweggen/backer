@@ -29,8 +29,8 @@ more condition for getting a job, next to engine and network.
 
 - **An agent says on which computer it runs:** `AcquireParams` gets `ComputerId` and `ComputerName`.
   The id comes from the operating system (Linux `/etc/machine-id`, Windows `MachineGuid`), hashed
-  together with a text of Backer, as neither should be sent to others as it is. Where it cannot be read, the
-  agent makes a random one and keeps it in its settings. The name is only for people.
+  together with a text of Backer, as neither should be sent to others as it is. Where it cannot be read
+  (also if the file is empty or says `uninitialized`), the agent makes a random one and keeps it in its settings. The name is only for people.
 - **The server remembers the computers of an account** in a new table: account, id, name, last seen. An
   agent gets there by asking for a job. "Last seen" is written once an hour at most.
 - **A storage in a folder has a computer:** new, nullable column `Storage.ComputerId`. In a folder are the
@@ -46,12 +46,14 @@ more condition for getting a job, next to engine and network.
   | Old agent, sends no id | no | only while the account has no known computer |
 
   So nothing changes for an account until its first new agent asks for a job. From then on, no agent
-  works on a folder of which nobody has said where it is.
+  works on a folder of which nobody has said where it is. **This cannot be undone:** one request of a new
+  agent is enough, and an agent that goes back to 1.4.0 gets no more jobs for folders.
 - **Poe:** a storage in a folder has a field "Computer", a list of the known ones with the time they were
   last seen. With exactly one known computer, a new storage has it preselected. Without any (only old
   agents), the field says that an agent has to be updated first.
 - **Poe says why nothing happens:** once the account has a known computer, a storage without one shows
-  "Please choose the computer", and its rules say that they wait for that. A rule between folders of two
+  "Please choose the computer. If it is not in the list, update its agent first", and its rules say that
+  they wait for that. A rule between folders of two
   different computers says that no agent can run it. A cloud in between, with two rules, does that.
 - **The computer says it too,** because whoever updates an agent is not on the website: the agent writes
   into its log which storages still need a computer, and YourBacker shows it.
@@ -68,7 +70,7 @@ more condition for getting a job, next to engine and network.
 
 | | Question | Recommendation |
 |---|---|---|
-| D1 | What about existing local storages? | **They wait until somebody chooses the computer on the website, once per storage.** Their backups pause from the moment the first new agent of the account is there, also those of a second computer that still has an old agent: that one has to be updated before it can be chosen. Poe, YourBacker and the log say so. The alternative is that an updated agent takes all storages without a computer. Nothing pauses, but with two computers the first one updated takes those of the other as well, and nobody notices |
+| D1 | What about existing local storages? | **They wait until somebody chooses the computer on the website, once per storage.** Their backups pause from the moment the first new agent of the account is there, also those of a second computer that still has an old agent: that one has to be updated before it can be chosen. Poe, YourBacker and the log say so. It cannot be undone: also an agent that somebody only tries out starts it, and with 1.4.0 again an agent gets no jobs for folders. The alternative is that an updated agent takes all storages without a computer. Nothing pauses, but with two computers the first one updated takes those of the other as well, and nobody notices |
 | D2 | How is a computer recognised? | **By the id of its operating system.** After Windows or Linux was installed again, it is a new computer and has to be chosen again. By name it would go on at once, and a Sync from the folders that are still empty would delete the backup. An id that Backer makes itself and keeps in its settings works everywhere, but goes along when somebody copies the settings to a second computer; so it is only the fallback |
 | D3 | What happens to a Sync when a storage gets another computer? | **Poe asks for confirmation and names the Sync rules that delete at their destination what the new computer does not have.** The alternative is to hold them back until "Run now" |
 | D4 | Do we release 1.4.0 for Linux before this? | **No, 1.5.0 with this plan is the first one.** 1.4.0 sends no id, so beside another Linux agent it has the problem described above, and beside one on Windows its jobs fail or, without a base path, use the wrong folders. Until then: one agent per account |
@@ -81,7 +83,7 @@ Each step is one ticket and one PR. After step 1 alone, everything works as befo
 - [ ] 1.1 Every cell of the table above, for source and destination, for local storages and git folders.
       Also for `D:/…` as git folder, which a server on Linux does not recognise as a path.
 - [ ] 1.2 Jobs between clouds, SMB, Nextcloud and git addresses go to the same agents as before. A storage
-      that is no longer in a folder has no computer any more.
+      that is no longer in a folder has no computer any more; while a job uses it, that change is refused too.
 - [ ] 1.3 The computers of an account are remembered, a new name replaces the old one, and "last seen" is
       not written with every request. An agent that asks twice at the same moment is there once.
 - [ ] 1.4 No account sees or can choose the computer of another one (`UserIsolationTests`). Deleting an
@@ -98,14 +100,18 @@ Each step is one ticket and one PR. After step 1 alone, everything works as befo
 ### Step 2: the agent (version 1.5.0)
 - [ ] 2.1 The rclone and the git worker send id and name. The id stays the same after a restart, an update
       and a new installation of Backer. The id of the operating system is neither sent nor logged as it is.
-- [ ] 2.2 Without a readable id the agent uses its own, and the same one after a restart.
+- [ ] 2.2 Without a readable id the agent uses its own, and the same one after a restart, as long as its
+      settings stay.
 - [ ] 2.3 Two agents with different ids and the same folder path, against one server: each does only its
       own jobs. Automated in `Backer.E2ETests` with the rclone stub and an id set for tests only; once by
-      hand with the real rclone, a Sync included, in two containers. The output goes into the PR.
+      hand with the real rclone, a Sync included, in two containers and with a test account, never a live one. The output goes
+      into the PR.
 - [ ] 2.4 A new agent works with an old server.
 - [ ] 2.5 Checked on Windows, as service: the id can be read. *(Needs the owner's computer)*
 - [ ] 2.6 The log and YourBacker name the storages that need a computer, and stop when it is chosen.
-- [ ] 2.7 The warning in `docs/BACKERAGENT_CONFIGURATION.md` is replaced by how to choose the computer. The
+- [ ] 2.7 An agent with `RCloneService:SkipJobAcquisition` does not make its computer known, so it can still
+      be tried out beside live ones.
+- [ ] 2.8 The warning in `docs/BACKERAGENT_CONFIGURATION.md` is replaced by how to choose the computer. The
       text of the release says that local backups pause until then.
 
 **Order when it goes live:** server first, then the agents, best all of them on the same day.
@@ -114,6 +120,7 @@ Each step is one ticket and one PR. After step 1 alone, everything works as befo
 
 - **A copied system** (disk image, virtual machine, container) has the same id as the original, unless the
   tool that copies it makes a new one. Both then count as one computer.
+  A container that keeps neither that id nor its settings is a new computer at every start.
 - **A network drive that several computers have in the same place,** set up as "local": only the chosen
   computer uses it from then on. As an SMB storage, all of them can.
 - **Moving an endpoint to a storage of another computer, or changing the base path,** has the same effect on
