@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=YourBacker
+GenericName=Backup
+Comment=Set up and watch the backups of this computer
+Exec=/opt/backer/control/YourBacker --configure
+Icon=yourbacker
+Terminal=false
+Categories=Utility;Archiving;
+Keywords=backup;backer;sync;
+StartupNotify=false

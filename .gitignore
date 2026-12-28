@@ -31,3 +31,6 @@ CLAUDE.local.md
 .claude/settings.json
 .claude/hooks/thinktank-*.sh
 .claude/skills/thinktank-extract/
+
+# What packaging/debian/build-deb.sh makes and downloads.
+/dist/

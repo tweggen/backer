@@ -10,6 +10,7 @@ using WorkerRClone;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.AspNetCore.SignalR.Client;
+using Microsoft.Extensions.Hosting.Systemd;
 using Microsoft.Extensions.Options;
 using Microsoft.OpenApi;
 using Serilog;
@@ -35,15 +36,16 @@ if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
     });
 }
 
+// Tells systemd when the agent is ready and when it stops. Without systemd it does nothing.
+builder.Host.UseSystemd();
+
 string appName = "Backer";
 var env = builder.Environment;
 Tools.EnvironmentDetector.IsDevelopment = builder.Environment?.IsDevelopment() ?? false;
+Tools.EnvironmentDetector.IsSystemdService = SystemdHelpers.IsSystemdService();
 
-bool isInteractiveDev = EnvironmentDetector.IsInteractiveDev();
 string logDir = EnvironmentDetector.GetLogDir(appName);
-
-// Create directory (and fallback when appropriate)
-logDir = EnvironmentDetector.EnsureDirectory(logDir, appName);
+EnvironmentDetector.EnsureDirectory(logDir);
 
 // Build final file path (use rolling file)
 string logPath = Path.Combine(logDir, "service-.log");
@@ -101,7 +103,8 @@ builder.Services.AddSingleton<ConfigHelper<RCloneServiceOptions>>(sp =>
 {
     var logger = sp.GetRequiredService<ILogger<ConfigHelper<RCloneServiceOptions>>>();
     var helper = new ConfigHelper<RCloneServiceOptions>(logger,
-        b => b.AddUserSecrets<Program>(optional: true));
+        // Not as a service, which may run for somebody who also develops here.
+        b => EnvironmentDetector.IsInteractiveDev() ? b.AddUserSecrets<Program>(optional: true) : b);
 
     builder.Configuration.AddConfiguration(helper.Configuration);
 

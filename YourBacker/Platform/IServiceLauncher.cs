@@ -15,7 +15,8 @@ public interface IServiceLauncher
 
     /// <summary>
     /// Attempts to start the BackerAgent service.
-    /// On Windows this triggers a UAC elevation prompt via sc.exe.
+    /// On Windows this triggers a UAC elevation prompt via sc.exe. On Linux it also
+    /// turns the service on for this user's next logins.
     /// </summary>
     /// <returns>
     /// True if the launch command was issued successfully (the user confirmed

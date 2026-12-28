@@ -15,6 +15,15 @@ namespace YourBacker;
 
 public partial class App : Application
 {
+    /// <summary>
+    /// Opens the configuration at the start. For the application menu on Linux, where many
+    /// desktops have no tray and the program would seem to do nothing.
+    /// </summary>
+    private const string ConfigureArgument = "--configure";
+
+    // Held by the YourBacker of this user that shows the tray icon.
+    private Mutex? _trayMutex;
+
     private TrayIcon? _trayIcon;
     private NativeMenu? _trayMenu;
     private NativeMenuItem? _statusItem;
@@ -41,6 +50,20 @@ public partial class App : Application
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
+            var isConfiguring = desktop.Args?.Contains(ConfigureArgument) == true;
+            _trayMutex = new Mutex(true, "YourBacker.Tray",
+                new NamedWaitHandleOptions { CurrentUserOnly = true, CurrentSessionOnly = false },
+                out var isFirst);
+
+            if (isConfiguring && !isFirst)
+            {
+                // The tray icon is there already, so this one is only for the window.
+                desktop.ShutdownMode = ShutdownMode.OnLastWindowClose;
+                _ = LaunchAndConfigureAsync();
+                base.OnFrameworkInitializationCompleted();
+                return;
+            }
+
             // Don't create a main window - we're a tray application
             desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
             
@@ -64,9 +87,35 @@ public partial class App : Application
                 }
             };
             _pollTimer.Start();
+
+            if (isConfiguring)
+            {
+                _ = LaunchAndConfigureAsync();
+            }
         }
 
         base.OnFrameworkInitializationCompleted();
+    }
+
+    /// <summary>
+    /// Starts the agent if there is none and shows the configuration. The window comes in any
+    /// case: without an agent, saving says so.
+    /// </summary>
+    private async Task LaunchAndConfigureAsync()
+    {
+        try
+        {
+            using var response = await _http.GetAsync("/status");
+        }
+        catch (HttpRequestException)
+        {
+            if (_serviceLauncher.IsSupported)
+            {
+                await _serviceLauncher.TryLaunchAsync();
+            }
+        }
+
+        ShowConfigWindow();
     }
 
     private void SetupTrayIcon()

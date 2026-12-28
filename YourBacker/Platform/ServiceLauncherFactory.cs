@@ -15,7 +15,6 @@ public static class ServiceLauncherFactory
         if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
             return new MacServiceLauncher();
 
-        // Linux, etc. — not yet implemented
-        return new UnsupportedServiceLauncher();
+        return new LinuxServiceLauncher();
     }
 }

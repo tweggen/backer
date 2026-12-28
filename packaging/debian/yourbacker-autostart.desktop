@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=YourBacker
+Comment=Tray icon for users who have turned on their BackerAgent
+Exec=sh -c "systemctl --user --quiet is-enabled backeragent.service && exec /opt/backer/control/YourBacker"
+Icon=yourbacker
+Terminal=false
+NoDisplay=true
+StartupNotify=false

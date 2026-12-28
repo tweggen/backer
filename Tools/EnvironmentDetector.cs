@@ -7,7 +7,13 @@ namespace Tools;
 public static class EnvironmentDetector
 {
     public static bool IsDevelopment = false;
-    
+
+    /// <summary>
+    /// Set by the agent when systemd started it. Environment.UserInteractive does not tell:
+    /// it is always true on Linux.
+    /// </summary>
+    public static bool IsSystemdService = false;
+
     // ------------------------------------------------------------
     // Existing methods unchanged
     // ------------------------------------------------------------
@@ -15,7 +21,7 @@ public static class EnvironmentDetector
     public static bool IsInteractiveDev()
     {
         return Debugger.IsAttached
-               || Environment.UserInteractive
+               || (Environment.UserInteractive && !IsSystemdService)
                || IsDevelopment;
     }
 
@@ -57,10 +63,8 @@ public static class EnvironmentDetector
             return Path.Combine("/Library/Application Support", appName, "Logs");
         }
 
-        var primary = Path.Combine("/var/log", appName);
-        var fallback = Path.Combine("/var/lib", appName, "logs");
-
-        return DirectoryExistsOrCreatable(primary) ? primary : fallback;
+        // The agent is a service of the user there, never of the system.
+        return GetUserLogDir(appName);
     }
 
     public static string GetLogDir(string appName)
@@ -68,23 +72,20 @@ public static class EnvironmentDetector
         return IsInteractiveDev() ? GetUserLogDir(appName) : GetServiceLogDir(appName);
     }
 
-    public static string EnsureDirectory(string dir, string appName)
+    /// <summary>
+    /// Creates a directory for configuration or logs. On Linux and macOS a new one is for its
+    /// owner only; on Windows the installer takes care of that.
+    /// </summary>
+    public static void EnsureDirectory(string dir)
     {
-        bool isService = !IsInteractiveDev();
-        try
+        if (OperatingSystem.IsWindows())
         {
             Directory.CreateDirectory(dir);
-            return dir;
         }
-        catch
+        else
         {
-            if (!OperatingSystem.IsWindows() && !OperatingSystem.IsMacOS() && isService)
-            {
-                var userDir = GetUserLogDir(appName);
-                Directory.CreateDirectory(userDir);
-                return userDir;
-            }
-            throw;
+            Directory.CreateDirectory(dir,
+                UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         }
     }
 
@@ -94,7 +95,7 @@ public static class EnvironmentDetector
         {
             if (Directory.Exists(path))
                 return true;
-            Directory.CreateDirectory(path);
+            EnsureDirectory(path);
             return true;
         }
         catch
@@ -156,13 +157,8 @@ public static class EnvironmentDetector
             return Path.Combine("/Library/Application Support", appName, "Config");
         }
 
-        // Linux services:
-        // Conventional: /etc/<app> for config
-        // Fallback: /var/lib/<app>/config
-        var primary = Path.Combine("/etc", appName);
-        var fallback = Path.Combine("/var/lib", appName, "config");
-
-        return DirectoryExistsOrCreatable(primary) ? primary : fallback;
+        // The agent is a service of the user there, never of the system.
+        return GetUserConfigDir(appName);
     }
 
     /// <summary>
