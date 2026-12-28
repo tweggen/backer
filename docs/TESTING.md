@@ -7,7 +7,7 @@ hosted agent, full loop) is documented in `docs/roadmap/planned/plan-e2e-test-ha
 
 | Project | Tests | Needs |
 |---|---|---|
-| `tests/Hannibal.Tests` | 179 | nothing — pure unit (2 fail on Linux, see below) |
+| `tests/Hannibal.Tests` | 212 | nothing — pure unit (2 fail on Linux, see below) |
 | `tests/WorkerRClone.Tests` | 52 + 1 opt-in | nothing — pure unit (the opt-in one needs a live OneDrive account) |
 | `tests/Tools.Tests` | 9 | nothing — pure unit |
 | `tests/WorkerGit.Tests` | 30 | nothing — pure unit (1 fails and 1 skips on Linux, see below) |

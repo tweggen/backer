@@ -41,7 +41,7 @@ For this repository specifically:
   stub git process … never started"), and `AC8_LongRunningGitJob_SurvivesThe120sServerTimeout_ViaHeartbeat`
   in `Backer.E2ETests`. Those five are Windows-only by construction, not broken code. Green
   otherwise; all seven suites measured on Linux 2026-12-26 against a local PostgreSQL:
-  `Hannibal.Tests` 177 of 179, `WorkerRClone.Tests` 52 of 53 (the opt-in OneDrive check skips),
+  `Hannibal.Tests` 210 of 212 (2026-12-28), `WorkerRClone.Tests` 52 of 53 (the opt-in OneDrive check skips),
   `Tools.Tests` 9 of 9, `WorkerGit.Tests` 28 of 30 (one skips), `Hannibal.IntegrationTests` 264
   of 264, `BackerAgent.IntegrationTests` 84 of 87, `Backer.E2ETests` 11 of 12. `Hannibal.IntegrationTests`
   and `Backer.E2ETests` skip cleanly with no PostgreSQL — a fully skipped suite also exits 0, so
@@ -220,6 +220,9 @@ powershell -ExecutionPolicy Bypass -File contrib\fetch-mingit.ps1
   no job whose endpoints are in use, nor can they return to one after a silence (`ReportJobAsync`).
   Whatever decides on the folders in use or moves them takes `_lockFoldersInUseAsync` first.
   `HannibalService.EndpointKey` decides whether two endpoints overlap
+- **The landscape page** draws every rule, and judges by folder, never by storage: two storages may back
+  up different folders to each other. `BackupLandscape` (`application/Hannibal/Models/`) decides what is
+  safe to work on and what is drawn together, the page only shows it
 - **An agent ends a transfer before it reports that** (`RCloneService._endJobsAsync`), because with the
   report the server may give the folders to somebody else. It also ends one that it cannot report, just
   before the server gives the job up (`JobReporting`)
