@@ -43,6 +43,10 @@ public class BackupLandscapeTests
     private static IEnumerable<string> _drawnRules(BackupLandscape landscape)
         => landscape.Panels.SelectMany(p => p.Lines).SelectMany(l => l.Arrows).SelectMany(a => a.RuleNames);
 
+    private static IEnumerable<string> _circleRules(BackupLandscape landscape)
+        => landscape.Panels.SelectMany(p => p.Lines).SelectMany(l => l.Arrows)
+            .Where(a => a.IsCircle).SelectMany(a => a.RuleNames);
+
 
     [Fact]
     public void TwoStoragesThatBackUpToEachOther_AreOnePanelWithArrowsInBothDirections()
@@ -56,7 +60,7 @@ public class BackupLandscapeTests
         _draw(panel).Should().Equal(
             "+dropbox:docs > -onedrive:backup/docs",
             "-dropbox:backup/photos < +onedrive:photos");
-        panel.Lines.Should().OnlyContain(l => !l.IsCircle);
+        _circleRules(landscape).Should().BeEmpty();
     }
 
     [Fact]
@@ -139,7 +143,7 @@ public class BackupLandscapeTests
 
         var panel = landscape.Panels.Should().ContainSingle().Subject;
         _draw(panel).Should().Equal("-nas:docs <> -pc:docs");
-        panel.Lines.Single().IsCircle.Should().BeTrue();
+        _circleRules(landscape).Should().BeEquivalentTo("there", "back");
         panel.Lines.Single().Arrows.Single().RuleNames.Should().BeEquivalentTo("there", "back");
     }
 
@@ -155,7 +159,7 @@ public class BackupLandscapeTests
         landscape.Panels.SelectMany(_draw).Should().Equal(
             "-nas:x > -onedrive:x > -pc:x > -nas:x",
             "-pc:x > -dropbox:x");
-        landscape.Panels.SelectMany(p => p.Lines).Select(l => l.IsCircle).Should().Equal(true, false);
+        _circleRules(landscape).Should().Equal("1", "2", "3");
     }
 
     [Fact]
@@ -166,7 +170,68 @@ public class BackupLandscapeTests
             _rule("a", _pc, "", _nas, "pc"),
             _rule("b", _nas, "", _pc, "nas"));
 
-        landscape.Panels.SelectMany(p => p.Lines).Should().OnlyContain(l => l.IsCircle);
+        _circleRules(landscape).Should().BeEquivalentTo("a", "b");
+    }
+
+    [Fact]
+    public void RulesIntoAndOutOfACircle_AreNotPartOfIt()
+    {
+        // The last storage comes first by name. Its line must not start before the circle.
+        var landscape = _landscape(
+            _rule("in", _pc, "x", _onedrive, "x"),
+            _rule("there", _onedrive, "x", _nas, "x"),
+            _rule("back", _nas, "x", _onedrive, "x"),
+            _rule("out", _nas, "x", _dropbox, "x"));
+
+        landscape.Panels.SelectMany(_draw).Should().Equal("+pc:x > -onedrive:x <> -nas:x > -dropbox:x");
+        _circleRules(landscape).Should().BeEquivalentTo("there", "back");
+    }
+
+    [Fact]
+    public void WhatFollowsACircle_IsDrawnAfterItAndInOneLine()
+    {
+        var landscape = _landscape(
+            _rule("there", _pc, "x", _onedrive, "x"),
+            _rule("back", _onedrive, "x", _pc, "x"),
+            _rule("out", _pc, "x", _dropbox, "x"),
+            _rule("further", _dropbox, "x", _nas, "x"));
+
+        landscape.Panels.SelectMany(_draw).Should().Equal("-onedrive:x <> -pc:x > -dropbox:x > -nas:x");
+    }
+
+    [Fact]
+    public void SecondDestination_FollowsTheLineItBranchesFrom()
+    {
+        var landscape = _landscape(
+            _rule("1", _dropbox, "p", _nas, "a"),
+            _rule("2", _nas, "a", _onedrive, "c"),
+            _rule("3", _nas, "a", _onedrive, "d"),
+            _rule("4", _pc, "q", _nas, "b"));
+
+        landscape.Panels.SelectMany(_draw).Should().Equal(
+            "+dropbox:p > -nas:a > -onedrive:c",
+            "-nas:a > -onedrive:d",
+            "+pc:q > -nas:b");
+    }
+
+    [Fact]
+    public void RuleThatDoesNothing_IsMarkedAndMakesNoCircle_ButItsDestinationStaysRed()
+    {
+        var there = _rule("there", _pc, "x", _nas, "x");
+        var back = _rule("back", _nas, "x", _pc, "x");
+        back.Operation = Rule.RuleOperation.Nop;
+
+        var landscape = _landscape(there, back);
+
+        const string name = "back (Nop, does nothing)";
+        _drawnRules(landscape).Should().BeEquivalentTo("there", name);
+        _circleRules(landscape).Should().BeEmpty();
+        landscape.Panels.SelectMany(p => p.Lines).SelectMany(l => l.Arrows)
+            .Should().OnlyContain(a => a.Direction != BackupLandscape.Direction.Both);
+        var folder = landscape.Storages.Single(s => s.Storage == _pc).Folders.Single();
+        folder.Folder.IsWritten.Should().BeTrue();
+        folder.WrittenBy.Should().Equal(name);
+        folder.ReadBy.Should().Equal("there");
     }
 
     [Fact]

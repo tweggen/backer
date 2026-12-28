@@ -106,7 +106,7 @@ else
                         @if (i < line.Arrows.Count)
                         {
                             var names = string.Join(", ", line.Arrows[i].RuleNames);
-                            <div class="panel-arrow @(line.IsCircle ? "circle" : "")" style="grid-column: @(2 * i + 2); grid-row: @(row + 2)">
+                            <div class="panel-arrow @(line.Arrows[i].IsCircle ? "circle" : "")" style="grid-column: @(2 * i + 2); grid-row: @(row + 2)">
                                 <span class="panel-arrow-head">@ArrowOf(line.Arrows[i].Direction)</span>
                                 <span class="panel-arrow-rules">@names</span>
                             </div>
@@ -114,11 +114,11 @@ else
                     }
                 }
             </section>
-            @if (panel.Lines.Any(l => l.IsCircle))
+            @if (panel.Lines.Any(l => l.Arrows.Any(a => a.IsCircle)))
             {
                 <p class="circle-note">
                     ⚠️ The rules with orange arrows copy in a circle: what one of them writes comes back to where it was
-                    read. Check whether you want that, because then no folder in the circle is a safe original.
+                    read. Check whether you want that, because then there may be no safe original.
                 </p>
             }
         }
@@ -126,7 +126,7 @@ else
         var unused = _landscape.Storages.Where(s => !s.Folders.Any()).ToList();
         @if (unused.Any())
         {
-            <h4 class="mt-4">Unconfigured Storages</h4>
+            <h4 class="mt-4">Unused Storages</h4>
             <p class="text-muted">These storages are not used in any backup rule.</p>
             <div class="storage-list">
                 @foreach (var use in unused)

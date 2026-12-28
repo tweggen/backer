@@ -15,6 +15,8 @@ public sealed class BackupLandscape
     /**
      * IsWritten: a rule writes to this folder or to one around it, so changes made
      * here can get lost. WrittenParts: if not, the folders inside it that are written to.
+     * A rule that does nothing counts as well: it can be turned on again, and to call a
+     * backup safe is worse than to warn of an original.
      */
     public sealed record Folder(Storage Storage, string Path, bool IsWritten, IReadOnlyList<string> WrittenParts);
 
@@ -25,14 +27,14 @@ public sealed class BackupLandscape
         Both
     }
 
-    public sealed record Arrow(Direction Direction, IReadOnlyList<string> RuleNames);
+    /** IsCircle: what the rules write gets back to where they read it. */
+    public sealed record Arrow(Direction Direction, IReadOnlyList<string> RuleNames, bool IsCircle);
 
     /**
      * A folder and where it is copied to, step by step, in the order of the panel's
      * storages. Arrows[i] is between Folders[i] and Folders[i + 1].
-     * IsCircle: what one of the rules writes gets back to where it was read.
      */
-    public sealed record Line(IReadOnlyList<Folder> Folders, IReadOnlyList<Arrow> Arrows, bool IsCircle);
+    public sealed record Line(IReadOnlyList<Folder> Folders, IReadOnlyList<Arrow> Arrows);
 
     /** The lines through the same storages, so that all arrows are between neighbours. */
     public sealed record Panel(IReadOnlyList<Storage> Storages, IReadOnlyList<Line> Lines);
@@ -136,12 +138,12 @@ public sealed class BackupLandscape
         {
             var keys = new List<string> { start };
             var arrows = new List<Arrow>();
-            var isCircle = false;
 
             while (_nextFrom(keys[^1]) is { } next)
             {
                 _connections.Remove(next);
-                var back = _connections.Find(c => c.Source == next.Destination && c.Destination == next.Source);
+                var back = _connections.Find(c =>
+                    c.Source == next.Destination && c.Destination == next.Source && !_isIdle(c) && !_isIdle(next));
                 if (back != null)
                 {
                     _connections.Remove(back);
@@ -150,11 +152,11 @@ public sealed class BackupLandscape
                 keys.Add(next.Destination);
                 arrows.Add(new Arrow(
                     back == null ? Direction.Right : Direction.Both,
-                    next.Rules.Concat(back?.Rules ?? []).Select(r => r.Name).ToList()));
-                isCircle |= _isInCircle(next);
+                    next.Rules.Concat(back?.Rules ?? []).Select(_nameOf).ToList(),
+                    _isInCircle(next)));
             }
 
-            lines.Add(new Line(keys.Select(k => _folders[k]).ToList(), arrows, isCircle));
+            lines.Add(new Line(keys.Select(k => _folders[k]).ToList(), arrows));
             foreach (var key in keys)
             {
                 _takeLinesFrom(key, lines);
@@ -166,6 +168,13 @@ public sealed class BackupLandscape
     /** A circle first, so that it is in one line. */
     private Connection? _nextFrom(string folder)
         => _connections.Find(c => c.Source == folder && _isInCircle(c)) ?? _connections.Find(c => c.Source == folder);
+
+
+    private static bool _isIdle(Connection connection) => connection.Rules.All(r => r.Operation == Rule.RuleOperation.Nop);
+
+
+    private static string _nameOf(Rule rule)
+        => rule.Operation == Rule.RuleOperation.Nop ? $"{rule.Name} (Nop, does nothing)" : rule.Name;
 
 
     private bool _isInCircle(Connection connection) => connection.Rules.Any(r => _circleRuleIds.Contains(r.Id));
@@ -209,7 +218,7 @@ public sealed class BackupLandscape
             .OrderBy(f => f.Key, StringComparer.Ordinal)
             .Select(f => new FolderUse(
                 f.Value,
-                rules.Where(r => HannibalService.EndpointKey(r.SourceEndpoint) == f.Key).Select(r => r.Name).ToList(),
-                rules.Where(r => HannibalService.EndpointKey(r.DestinationEndpoint) == f.Key).Select(r => r.Name).ToList()))
+                rules.Where(r => HannibalService.EndpointKey(r.SourceEndpoint) == f.Key).Select(_nameOf).ToList(),
+                rules.Where(r => HannibalService.EndpointKey(r.DestinationEndpoint) == f.Key).Select(_nameOf).ToList()))
             .ToList();
 }
