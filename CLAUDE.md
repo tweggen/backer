@@ -46,10 +46,10 @@ For this repository specifically:
   of 264, `BackerAgent.IntegrationTests` 84 of 87, `Backer.E2ETests` 11 of 12. `Hannibal.IntegrationTests`
   and `Backer.E2ETests` skip cleanly with no PostgreSQL — a fully skipped suite also exits 0, so
   confirm they ran before calling integration coverage green.
-- **No CI.** There is no `.github/`, so nothing checks a PR and `NASSAU-PROCESS.md` §9's CI
-  guidance does not apply yet. The migration-snapshot test, the suites and the installer are worth
-  exactly the run you did by hand, so the PR description says which suites were run and on which
-  operating system.
+- **CI checks the process only.** The one workflow, `.github/workflows/process.yml`, fails when
+  `NASSAU-PROCESS.md` no longer matches its digest in `.bahamas.lock`. Nothing builds or tests a PR:
+  the migration-snapshot test, the suites and the installer are worth exactly the run you did by
+  hand, so the PR description says which suites were run and on which operating system.
 - **Plans and documentation:** a plan is `plan-<topic>.md` in `docs/roadmap/` — `proposed/` while
   it is being written, `planned/` once the owner has approved it, `done/` after the implementation
   merges; `git mv` the file and keep its name. Its gates are updated in place and are the record of
