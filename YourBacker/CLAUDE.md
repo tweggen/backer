@@ -55,7 +55,11 @@ YourBacker
 Located in `Platform/`:
 - **Windows**: Uses `sc.exe start BackerAgent` with UAC elevation (`Verb = "runas"`)
 - **macOS**: Uses `launchctl` with user-level LaunchAgent or elevated LaunchDaemon
-- **Linux**: Currently unsupported (`UnsupportedServiceLauncher`)
+- **Linux**: Uses `systemctl --user enable --now backeragent`, with the unit of the Debian package
+
+The menu entry of the Debian package starts YourBacker with `--configure`: it starts the agent if there
+is none and opens the configuration, because many Linux desktops have no tray. If the tray icon of this
+user is there already, this YourBacker is only for the window and ends with it.
 
 macOS also uses P/Invoke in `Program.cs` to hide the dock icon (accessory mode).
 

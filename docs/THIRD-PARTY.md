@@ -1,15 +1,15 @@
 # Third-party components redistributed by Backer
 
 The Windows installer (`BackerInstaller.iss`) bundles two external command-line
-tools under `{app}\contrib`. Backer invokes both as separate processes; neither
+tools under `{app}\contrib`, the Debian package only rclone. Backer invokes both as separate processes; neither
 is linked into any Backer binary.
 
 ## rclone
 
 | | |
 |---|---|
-| Version | see `contrib\rclone.exe` (`rclone version`) |
-| Installed to | `{app}\contrib\rclone.exe` |
+| Version | Windows: see `contrib\rclone.exe` (`rclone version`). Debian: 1.76.1, pinned with its SHA-256 in `packaging/debian/build-deb.sh` |
+| Installed to | `{app}\contrib\rclone.exe`, `/opt/backer/contrib/rclone` |
 | Upstream | https://rclone.org/ — https://github.com/rclone/rclone |
 | Licence | MIT |
 

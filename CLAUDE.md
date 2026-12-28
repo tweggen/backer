@@ -42,12 +42,13 @@ For this repository specifically:
   in `Backer.E2ETests`. Those five are Windows-only by construction, not broken code. Green
   otherwise; all seven suites measured on Linux 2026-12-26 against a local PostgreSQL:
   `Hannibal.Tests` 210 of 212 (2026-12-28), `WorkerRClone.Tests` 52 of 53 (the opt-in OneDrive check skips),
-  `Tools.Tests` 9 of 9, `WorkerGit.Tests` 28 of 30 (one skips), `Hannibal.IntegrationTests` 264
-  of 264, `BackerAgent.IntegrationTests` 84 of 87, `Backer.E2ETests` 11 of 12. `Hannibal.IntegrationTests`
+  `Tools.Tests` 14 of 14 (2026-12-28), `WorkerGit.Tests` 28 of 30 (one skips), `Hannibal.IntegrationTests` 264
+  of 264, `BackerAgent.IntegrationTests` 85 of 88, `Backer.E2ETests` 11 of 12. `Hannibal.IntegrationTests`
   and `Backer.E2ETests` skip cleanly with no PostgreSQL — a fully skipped suite also exits 0, so
   confirm they ran before calling integration coverage green.
-- **CI checks the process only.** The one workflow, `.github/workflows/process.yml`, fails when
-  `NASSAU-PROCESS.md` no longer matches its digest in `.bahamas.lock`. Nothing builds or tests a PR:
+- **CI does not test the code.** `.github/workflows/process.yml` fails when `NASSAU-PROCESS.md` no longer
+  matches its digest in `.bahamas.lock`. `package-linux.yml` builds and tries out the Debian package, but
+  only for a tag, on demand, and in a PR that changes the packaging. Nothing else builds or tests a PR:
   the migration-snapshot test, the suites and the installer are worth exactly the run you did by
   hand, so the PR description says which suites were run and on which operating system.
 - **Plans and documentation:** a plan is `plan-<topic>.md` in `docs/roadmap/` — `proposed/` while
@@ -75,7 +76,7 @@ For this repository specifically:
   its own and the agent's in the configuration window, the website shows its own and the server's on
   the account page. "Commit unknown" means that the build had no git folder; for the server the commit
   comes from Coolify's `SOURCE_COMMIT`. Uncommitted changes do not show.
-- **The version number** is in `Directory.Build.props`, for all programs and the Windows installer.
+- **The version number** is in `Directory.Build.props`, for all programs and both installers.
   Raise it in the pull request after which a new installer is handed out: the last number for
   corrections, the middle one for new features.
 
@@ -128,6 +129,11 @@ docker-compose up
 powershell -ExecutionPolicy Bypass -File contrib\fetch-mingit.ps1
 ./BackerAgent/release.sh && ./YourBacker/release.sh
 & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" BackerInstaller.iss
+
+# Debian package, into dist/. The test installs it, starts the agent, updates and removes it. It
+# refuses to run outside of the workflow or a container with systemd: it would replace your agent.
+packaging/debian/build-deb.sh
+packaging/debian/test-deb.sh dist/backer_<version>_amd64.deb
 ```
 
 ## Technology Stack
@@ -279,6 +285,10 @@ Located in `worker/WorkerRClone/Services/Providers/`:
 - `OAuth2:RedirectUri` - OAuth2 callback, defaults to `http://localhost:53682/`
   (the BackerAgent's local listener)
 - BackerAgent credentials: `RCloneService:BackerUsername/BackerPassword`
+- On Linux the installed agent is a systemd service of the **user** (`packaging/debian/`), with its
+  files in `~/.config/Backer` and `~/.local/state/Backer`. The package turns it on for nobody; YourBacker
+  does, for whoever opens it, as only one agent per computer can have its port. `SystemdHelpers` says
+  whether systemd started the agent, `Environment.UserInteractive` is always true on Linux
 - `GitWorker:GitPath` - the git executable for the git transfer engine
   (default `git`, i.e. a PATH lookup). The Windows installer bundles MinGit
   and rewrites this to an absolute path; without a working git >= 2.31 the

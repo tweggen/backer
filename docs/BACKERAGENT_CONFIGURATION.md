@@ -31,7 +31,8 @@ MinGit and rewrites this setting to `{app}\contrib\git\cmd\git.exe`, the same
 way it rewrites `RClonePath` (`BackerInstaller.iss`, `docs/THIRD-PARTY.md`).
 When the executable is missing or older than 2.31, the agent logs the failed
 startup probe and never advertises the `git` capability, so git jobs simply
-stay queued — check the probe first when git rules do not run.
+stay queued — check the probe first when git rules do not run. The Debian package depends on `git`
+of the system instead.
 
 ## Configuration Source Layering
 
@@ -41,7 +42,7 @@ Sources are listed lowest to highest precedence:
 2. **`appsettings.{Environment}.json`** — environment-specific overrides
 3. **`appsettings.{Environment}.{MachineName}.json`** — machine-specific overrides
 4. **`config.json`** — runtime-writable config, loaded by `ConfigHelper`
-5. **User secrets** — development only (`AddUserSecrets<Program>`)
+5. **User secrets** — development only (`AddUserSecrets<Program>`), not when systemd started the agent
 6. **Environment variables**
 7. **Command-line arguments**
 
@@ -54,13 +55,36 @@ Sources are listed lowest to highest precedence:
   - Service/Production mode: platform-specific paths via `EnvironmentDetector.GetConfigDir("Backer")`:
     - Windows: `%ProgramData%\Backer\Config`
     - macOS: `/Library/Application Support/Backer/Config`
-    - Linux: `/etc/Backer` or `/var/lib/Backer/config`
+    - Linux: `~/.config/Backer` (or `$XDG_CONFIG_HOME/Backer`), as the agent is a service of the user
   - On Windows the installer leaves `%ProgramData%\Backer`, with the configuration and the logs, to
     the service and to administrators, also when it updates an existing installation. It then also
     empties the logs and `Config\git-cache`
+  - On Linux and macOS a new directory, `config.json` and `backer-rclone.conf` are for their owner only
 - **`Save(TOptions)`**: writes the options wrapped in the section name (e.g. `{"RCloneService": {...}}`) atomically to `config.json`
 - **`Load()`**: reads back what `Save` wrote, without the other sources
 - The `PUT /config` endpoint in `Program.cs` calls `configHelper.Save()` — this is how YourBacker (the desktop app) writes configuration to the agent
+
+## The agent on Linux (Debian package)
+
+`sudo apt install ./backer_<version>_amd64.deb` installs the agent, YourBacker and rclone to
+`/opt/backer`. Nothing runs yet: open **YourBacker** from the application menu. That starts the agent for
+you, now and at every login, and opens the configuration.
+
+| | |
+|---|---|
+| State | `systemctl --user status backeragent` |
+| Stop, and not start again at the login | `systemctl --user disable --now backeragent` |
+| Start | open YourBacker, or `systemctl --user enable --now backeragent` |
+| Logs | `journalctl --user -u backeragent`, or `~/.local/state/Backer/Logs` |
+| Settings | `~/.config/Backer`: `config.json` is written by YourBacker, an `appsettings.json` of your own can change the defaults |
+| Run while nobody is logged in | `sudo loginctl enable-linger $USER` |
+| Remove | `sudo apt remove backer`. The settings stay, delete `~/.config/Backer` and `~/.local/state/Backer` yourself |
+
+- An update restarts a running agent. Transfers that it interrupts start again later.
+- The agent runs as you, never as root: it can back up what you can read, and restored files are yours.
+- There can be one agent per computer, because its port is fixed. A second user who opens YourBacker
+  sees the agent of the first.
+- After 15 failed starts within three minutes systemd gives up. Opening YourBacker tries again.
 
 ## DI Registration Chain (Program.cs)
 
@@ -99,7 +123,7 @@ Separate from the .NET configuration system, `RCloneConfigManager` (`worker/Work
 - Tracks remotes as `Dictionary<remoteName, Dictionary<key, value>>`
 - `AddOrUpdateRemote()` returns `bool` indicating whether anything actually changed — powers the "smart restart" decision during storage reauthentication
 - Thread-safe via lock
-- Atomic file writes (write to `.tmp`, then copy+delete)
+- Atomic file writes, readable for the owner only (`Tools.PrivateFile`)
 
 The name of a remote is the name of its storage (`UriSchema`). The agent addresses an endpoint as
 `{name}:/{path}`, or as `{name}:{base path}/{path}` in a local storage with a base path (`Host`), for
