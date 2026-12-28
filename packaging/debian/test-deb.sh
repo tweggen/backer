@@ -69,10 +69,11 @@ agent /config -X PUT -H 'Content-Type: application/json' \
 [ "$(stat -c %a "$CONFIG/backer-rclone.conf")" = 600 ] || fail "others can read backer-rclone.conf"
 
 step "There is none for root"
+as_root() { sudo XDG_RUNTIME_DIR=/run/user/0 systemctl --user "$@"; }
 sudo loginctl enable-linger root
-for _ in $(seq 20); do sudo systemctl --user --machine 0@ list-units >/dev/null 2>&1 && break; sleep 0.5; done
-sudo systemctl --user --machine 0@ start $UNIT
-[ "$(sudo systemctl --user --machine 0@ is-active $UNIT || true)" = inactive ] || fail "root has an agent"
+for _ in $(seq 20); do as_root list-units >/dev/null 2>&1 && break; sleep 0.5; done
+as_root start $UNIT
+[ "$(as_root is-active $UNIT || true)" = inactive ] || fail "root has an agent"
 
 step "An update restarts it"
 BEFORE="$(pid)"
