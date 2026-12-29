@@ -1,7 +1,7 @@
 # Local folders belong to a computer
 
-Status: **proposed, waits for the owner's decisions D1 to D4.** Ticket: BAK-127. Written against
-`origin/main` at `8176781`.
+Status: **approved by the owner on 2026-12-29, with D1 to D4 as recommended.** Tickets: BAK-127, step 1
+BAK-131, step 2 BAK-132. Written against `origin/main` at `8176781`.
 
 ## Goal
 
@@ -66,9 +66,9 @@ more condition for getting a job, next to engine and network.
   that the account does not know. A new storage then has none; so have all of them after "replace all"
   with an older file, and they wait for the choice.
 
-## For the owner to decide
+## Decisions of the owner (2026-12-29)
 
-| | Question | Recommendation |
+| | Question | Decision |
 |---|---|---|
 | D1 | What about existing local storages? | **They wait until somebody chooses the computer on the website, once per storage.** Their backups pause from the moment the first new agent of the account is there, also those of a second computer that still has an old agent: that one has to be updated before it can be chosen. Poe, YourBacker and the log say so. It cannot be undone: also an agent that somebody only tries out starts it, and with 1.4.0 again an agent gets no jobs for folders. The alternative is that an updated agent takes all storages without a computer. Nothing pauses, but with two computers the first one updated takes those of the other as well, and nobody notices |
 | D2 | How is a computer recognised? | **By the id of its operating system.** After Windows or Linux was installed again, it is a new computer and has to be chosen again. By name it would go on at once, and a Sync from the folders that are still empty would delete the backup. An id that Backer makes itself and keeps in its settings works everywhere, but goes along when somebody copies the settings to a second computer; so it is only the fallback |
@@ -79,7 +79,7 @@ more condition for getting a job, next to engine and network.
 
 Each step is one ticket and one PR. After step 1 alone, everything works as before.
 
-### Step 1: the server and Poe (one migration)
+### Step 1: the server and Poe (one migration, BAK-131)
 - [ ] 1.1 Every cell of the table above, for source and destination, for local storages and git folders.
       Also for `D:/…` as git folder, which a server on Linux does not recognise as a path.
 - [ ] 1.2 Jobs between clouds, SMB, Nextcloud and git addresses go to the same agents as before. A storage
@@ -97,7 +97,7 @@ Each step is one ticket and one PR. After step 1 alone, everything works as befo
       for the choice, a rule between two computers, "Run now" on both of them.
 - [ ] 1.9 `CLAUDE.md` describes the rule.
 
-### Step 2: the agent (version 1.5.0)
+### Step 2: the agent (version 1.5.0, BAK-132)
 - [ ] 2.1 The rclone and the git worker send id and name. The id stays the same after a restart, an update
       and a new installation of Backer. The id of the operating system is neither sent nor logged as it is.
 - [ ] 2.2 Without a readable id the agent uses its own, and the same one after a restart, as long as its
@@ -114,10 +114,15 @@ Each step is one ticket and one PR. After step 1 alone, everything works as befo
 - [ ] 2.8 The warning in `docs/BACKERAGENT_CONFIGURATION.md` is replaced by how to choose the computer. The
       text of the release says that local backups pause until then.
 
-**Order when it goes live:** server first, then the agents, best all of them on the same day.
+**Order when it goes live:** server first, then the agents, best all of them on the same day. BAK-130 (see
+below) should be in the agent before 1.5.0 is released for Linux.
 
 ## Not covered
 
+- **A drive that is not mounted** (the owner's question when approving). It is the right computer, but its
+  folder is empty: a Sync from there deletes the backup, and a backup to there lands on the system disk.
+  Both count as a success. That is so today and has nothing to do with which computer it is, so it has its
+  own ticket, BAK-130.
 - **A copied system** (disk image, virtual machine, container) has the same id as the original, unless the
   tool that copies it makes a new one. Both then count as one computer.
   A container that keeps neither that id nor its settings is a new computer at every start.
