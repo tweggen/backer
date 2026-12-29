@@ -112,21 +112,31 @@ Each step is one ticket and one PR. After step 1 alone, everything works as befo
       *Under "Key Domain Concepts".*
 
 ### Step 2: the agent (version 1.5.0, BAK-132)
-- [ ] 2.1 The rclone and the git worker send id and name. The id stays the same after a restart, an update
+- [x] 2.1 The rclone and the git worker send id and name. The id stays the same after a restart, an update
       and a new installation of Backer. The id of the operating system is neither sent nor logged as it is.
-- [ ] 2.2 Without a readable id the agent uses its own, and the same one after a restart, as long as its
+      *`ComputerTests` of the agent: both workers, and neither request nor log has the system's id. In containers the
+      id was the same after a restart. An update or a new installation does not touch where it comes from.*
+- [x] 2.2 Without a readable id the agent uses its own, and the same one after a restart, as long as its
       settings stay.
-- [ ] 2.3 Two agents with different ids and the same folder path, against one server: each does only its
+      *`ComputerTests`, and in a container without `/etc/machine-id` content and with `uninitialized`. An id that
+      cannot be saved is not used: it would be a new computer at every start.*
+- [x] 2.3 Two agents with different ids and the same folder path, against one server: each does only its
       own jobs. Automated in `Backer.E2ETests` with the rclone stub and an id set for tests only; once by
       hand with the real rclone, a Sync included, in two containers and with a test account, never a live one. The output goes
       into the PR.
-- [ ] 2.4 A new agent works with an old server.
+      *`TwoComputersTests` with Copy, Sync and git; two containers with the real rclone 1.76.1 and a Samba server.*
+- [x] 2.4 A new agent works with an old server.
+      *`ComputerTests`, and a container against the server at `8176781`.*
 - [ ] 2.5 Checked on Windows, as service: the id can be read. *(Needs the owner's computer)*
-- [ ] 2.6 The log and YourBacker name the storages that need a computer, and stop when it is chosen.
-- [ ] 2.7 An agent with `RCloneService:SkipJobAcquisition` does not make its computer known, so it can still
+- [x] 2.6 The log and YourBacker name the storages that need a computer, and stop when it is chosen.
+      *`ComputerTests`: the log once per change, `/status` and the event for YourBacker without a restart. The
+      configuration window was looked at with example data, the menu was not.*
+- [x] 2.7 An agent with `RCloneService:SkipJobAcquisition` does not make its computer known, so it can still
       be tried out beside live ones.
-- [ ] 2.8 The warning in `docs/BACKERAGENT_CONFIGURATION.md` is replaced by how to choose the computer. The
+      *`ComputerTests`: such an agent asks for no job, and only that makes a computer known.*
+- [x] 2.8 The warning in `docs/BACKERAGENT_CONFIGURATION.md` is replaced by how to choose the computer. The
       text of the release says that local backups pause until then.
+      *"Which computer a folder is on" there. The text of the release is drafted; it goes out with 1.5.0.*
 
 **Order when it goes live:** server first, then the agents, best all of them on the same day. BAK-130 (see
 below) should be in the agent before 1.5.0 is released for Linux.

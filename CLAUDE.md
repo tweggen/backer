@@ -217,8 +217,11 @@ packaging/debian/test-deb.sh dist/backer_<version>_amd64.deb
     ones, and git with a path in `Host`. Agents say with `AcquireParams` on which computer they run, which
     also makes it known (`Computers`), and get only jobs whose folders are all there. Once an account has
     a known computer, a folder without one goes to nobody until somebody chooses it on the website. An
-    agent before 1.5.0 sends no id and gets folders only until then. Changing the computer counts as
-    moving the folder: not while a job uses it. A request without the field leaves the computer as it is
+    agent before 1.5.0 sends no id and gets folders only until then. The agent makes its id of that of the
+    operating system, or keeps one in `config.json` where there is none (`ComputerIdentifier`); there is
+    no setting to choose it, and the system's own id is neither sent nor logged. The log and YourBacker
+    name the storages that wait (`StoragesWithoutComputer`). Changing the computer counts as moving the
+    folder: not while a job uses it. A request without the field leaves the computer as it is
 - **Endpoint**: A specific path within a Storage, relative to the base path of a local one
 - **RuleScheduler**: Event-driven scheduler that creates Jobs from Rules. Who writes to a folder comes
   before who reads it: a rule waits for its job while a rule that writes to its source has one or
@@ -306,8 +309,8 @@ Located in `worker/WorkerRClone/Services/Providers/`:
   and rewrites this to an absolute path; without a working git >= 2.31 the
   agent never advertises the `git` capability and git jobs stay queued
 - `RCloneService:SkipJobAcquisition` - agent logs in, connects and starts rclone
-  but never acquires jobs, rclone or git (for smoke tests beside the user's
-  live agents); `GitWorker:SkipJobAcquisition` gates only the git worker
+  but never acquires jobs, rclone or git, nor makes its computer known (for smoke tests beside
+  the user's live agents); `GitWorker:SkipJobAcquisition` gates only the git worker
 - rclone is always the agent's own process, on a free loopback port with a new login at every start.
   `RCloneService:RCloneUrl` (with the login in it) is for tests only
 

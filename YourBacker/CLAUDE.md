@@ -27,11 +27,11 @@ dotnet run --project YourBacker/
 ```
 YourBacker
 ├── SignalR Hub Connection
-│   ├── ServiceStateChanged → Updates tray menu state
+│   ├── ServiceStateChanged → Updates tray menu state, also whether storages wait for their computer
 │   └── TransferStatsUpdated → Updates TransferWindow
 │
 └── HTTP REST Endpoints
-    ├── GET  /status     → RCloneServiceState
+    ├── GET  /status     → RCloneServiceState (the configuration window asks every 5 seconds)
     ├── GET  /version    → VersionInfo (configuration window)
     ├── GET  /config     → AgentConfig (never the password)
     ├── GET  /transfers  → TransferStatsResult

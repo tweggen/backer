@@ -10,6 +10,7 @@
 | `BackerPassword` | `string?` | Credentials for API authentication |
 | `RClonePath` | `string?` | Path to the rclone executable |
 | `RCloneOptions` | `string?` | CLI options passed to rclone. Flags for its remote control (`--rc-addr`, `--rc-user`, `--rc-pass`, `--rc-htpasswd`, `--rc-no-auth`) are taken out: the agent decides those itself |
+| `ComputerId` | `string?` | Written by the agent itself, see [which computer a folder is on](#which-computer-a-folder-is-on). Read only from `config.json` |
 | `UrlSignalR` | `string?` | Must be set, but the agent connects to `HannibalServiceClient:BaseUrl` |
 | `Autostart` | `bool` | Whether to begin rclone operations automatically on startup |
 
@@ -62,15 +63,13 @@ Sources are listed lowest to highest precedence:
   - On Linux and macOS a new directory, `config.json` and `backer-rclone.conf` are for their owner only
 - **`Save(TOptions)`**: writes the options wrapped in the section name (e.g. `{"RCloneService": {...}}`) atomically to `config.json`
 - **`Load()`**: reads back what `Save` wrote, without the other sources
-- The `PUT /config` endpoint in `Program.cs` calls `configHelper.Save()` — this is how YourBacker (the desktop app) writes configuration to the agent
+- **`Update(change)`**: changes some of it and keeps the rest
+- The `PUT /config` endpoint in `Program.cs` calls `configHelper.Update()` — this is how YourBacker (the desktop app) writes configuration to the agent
 
 ## The agent on Linux (Debian package)
 
-**Do you have an agent on another computer already?** The server gives a job to any agent of your account
-in the right network. It does not know to which computer a storage of the type "local" belongs. In the same
-network, the new agent also gets jobs for the folders of the other computer, and the other way round. A
-path of the other system fails, but one that exists on both computers is used, and a Sync then replaces the
-backup with the files of the wrong computer. Use another account for each computer (BAK-127).
+**Do you have an agent on another computer already?** Update that one to 1.5.0 as well, best on the same
+day, and then [choose the computer of each storage](#which-computer-a-folder-is-on).
 
 `sudo apt install ./backer_<version>_amd64.deb` installs the agent, YourBacker and rclone to
 `/opt/backer`. Nothing runs yet: open **YourBacker** from the application menu. That starts the agent for
@@ -92,6 +91,36 @@ you, now and at every login, and opens the configuration.
 - There can be one agent per computer, because its port is fixed. A second user who opens YourBacker
   sees the agent of the first and can change its settings, as there is no login on that port.
 - After 15 failed starts within three minutes systemd gives up. Opening YourBacker tries again.
+
+## Which computer a folder is on
+
+One account can have agents on several computers. A storage that is a folder (type "local", or git with a
+path) belongs to one of them, and only the agent of that computer gets its jobs. Backer cannot know which one
+that is, so **somebody has to choose it once per storage: on the website, Storages, edit the storage, Computer.**
+
+- **Until then, its backups wait,** from the moment the first agent from 1.5.0 on asks for a job. That
+  also goes for folders of computers whose agent is older: update it, or the computer is not in the list.
+  **This cannot be undone:** an agent that goes back to an earlier version gets no more jobs for folders.
+- The agent's log names the storages that wait, and so does YourBacker in its configuration window; its
+  menu says that there are some. The log and that window also say what this computer is called. The notice
+  goes away by itself after the choice.
+- To try out a new agent without all that, set `RCloneService:SkipJobAcquisition` before it starts for the
+  first time. It then does no jobs and does not make its computer known.
+
+The agent recognises its computer by the id of the operating system: `/etc/machine-id` on Linux, `MachineGuid` in
+the registry on Windows. It sends and logs only a value computed from it (`For Backer it has the id …` at
+every start). So the computer stays the same after a restart, an update or a new installation of Backer.
+
+- **After Windows or Linux was installed again, it is a new computer.** Restore the folders first, then
+  choose it. Otherwise a Sync from the empty folders would delete the backup.
+- **A copy of a whole system** (disk image, virtual machine) has the id of the original, unless it was given
+  a new one. Two such computers must not both have an agent of the same account.
+- **Without an id of the system,** as in many containers and on macOS, the agent makes one and keeps it as
+  `ComputerId` in `config.json`. Do not copy that file to another computer. A container that does not keep
+  it is a new computer at every start. If the file cannot be written, the agent sends no id, says so
+  in the log, and gets no jobs for folders once the account has a known computer.
+- **If the id of the system cannot be read for once,** the agent tries for some seconds and then does as
+  if there were none. The folders wait until its next start. The log says so.
 
 ## DI Registration Chain (Program.cs)
 
@@ -209,7 +238,7 @@ is exempt from the second check. There is no login: every program on this comput
 | `/config` | GET | Returns the server address, the user name, autostart and whether a password is stored (`AgentConfig`), never the password |
 | `/config` | PUT | Saves those settings and the password (`AgentConfigUpdate`) via ConfigHelper. Without a password the stored one stays, but another user name needs one |
 | `/storages` | PUT | Updates storage-specific options at runtime |
-| `/status` | GET | Returns current state machine state |
+| `/status` | GET | Returns current state machine state and the names of the storages that wait for their computer |
 | `/start` | POST | Start job processing |
 | `/stop` | POST | Stop job processing. Running rclone transfers end, and their jobs wait at the server; git jobs go on |
 | `/quit` | POST | Shut down the service |
@@ -229,6 +258,7 @@ is exempt from the second check. There is no login: every program on this comput
 | `worker/WorkerRClone/Configuration/RCloneServiceOptions.cs` | Central options model |
 | `worker/WorkerRClone/DependencyInjection.cs` | `AddRCloneService` registration |
 | `BackerAgent/DependencyInjection.cs` | `AddBackgroundHannibalServiceClient` registration |
+| `BackerAgent/ComputerIdentifier.cs` | On which computer the agent runs |
 | `BackerAgent/LocalRequestGuard.cs` | Refuses requests from other sites |
 | `Tools/ConfigHelper.cs` | Runtime config load/save to `config.json` |
 | `Tools/AutoAuthHandler.cs` | JWT auto-refresh HTTP handler |
