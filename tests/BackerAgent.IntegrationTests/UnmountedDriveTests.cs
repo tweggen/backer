@@ -329,6 +329,26 @@ public sealed class UnmountedDriveTests : IDisposable
     public async Task TwoJobsAtOnce_LogInToTheirCloudOnce()
     {
         var cloud = new SlowCloud();
+
+        var reports = await _runTwoJobsAsync(cloud);
+
+        reports.Should().HaveCount(2).And.OnlyContain(r => r.State == Job.JobState.DoneSuccess);
+        cloud.Logins.Should().Be(1);
+        cloud.Refreshes.Should().Be(1);
+    }
+
+
+    /// <summary>Or one expired login would end all backups of this computer until the next restart.</summary>
+    [Fact]
+    public async Task AFailedLogin_DoesNotKeepOtherJobsFromTheirs()
+    {
+        var reports = await _runTwoJobsAsync(new SlowCloud { FailsOnce = true });
+
+        reports.Select(r => r.State).Should().BeEquivalentTo([Job.JobState.DoneFailure, Job.JobState.DoneSuccess]);
+    }
+
+    private async Task<IReadOnlyCollection<JobStatus>> _runTwoJobsAsync(SlowCloud cloud)
+    {
         using var agent = await AgentHostFactory.CreateAsync(new AgentHostOptions
         {
             ConfigureServices = services => services.AddSingleton<IStorageProvider>(cloud)
@@ -339,11 +359,7 @@ public sealed class UnmountedDriveTests : IDisposable
             job.SourceEndpoint.Storage = new Storage { Technology = cloud.Technology, UriSchema = "cloud" };
         }
 
-        var reports = await _runAsync(agent, jobs);
-
-        reports.Should().HaveCount(2).And.OnlyContain(r => r.State == Job.JobState.DoneSuccess);
-        cloud.Logins.Should().Be(1);
-        cloud.Refreshes.Should().Be(1);
+        return await _runAsync(agent, jobs);
     }
 
     /// <summary>Slow enough for the other job to come meanwhile. Its token has expired.</summary>
@@ -352,6 +368,7 @@ public sealed class UnmountedDriveTests : IDisposable
         private bool _isValid;
         public int Logins;
         public int Refreshes;
+        public bool FailsOnce;
 
         public override string Technology => "slowcloud";
         public override bool RequiresOAuth => false;
@@ -372,6 +389,12 @@ public sealed class UnmountedDriveTests : IDisposable
 
             Interlocked.Increment(ref Refreshes);
             await Task.Delay(500, cancellationToken);
+            if (FailsOnce)
+            {
+                FailsOnce = false;
+                throw new HttpRequestException("The cloud refuses the login.");
+            }
+
             _isValid = true;
             return TokenValidationResult.RefreshedSuccessfully();
         }

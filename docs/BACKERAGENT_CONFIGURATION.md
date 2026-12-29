@@ -178,8 +178,8 @@ is there without the drive. Either add it to `/etc/fstab` with `noauto`, or use 
 the drive as the base path of the storage. The same goes for a drive that has a systemd mount unit only, and
 on Windows for a drive that is mounted into a folder.
 
-Nor is a drive whose mount point in `/etc/fstab` leads through a symbolic link on a network drive, if the job uses
-another name for the folder. The agent does not look into network drives that the job does not need, as they may hang.
+Nor is a drive whose mount point in `/etc/fstab` leads through a symbolic link on a network or FUSE drive, if the job
+uses another name for the folder. The agent does not look into such drives if the job does not need them, as they may hang.
 
 Git jobs need none of this: an unmounted folder is no repository, and git refuses it as source and destination.
 
