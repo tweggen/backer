@@ -258,7 +258,7 @@ public partial class HannibalService
         if (withoutComputer.Count > 0)
         {
             throw new InvalidOperationException(
-                $"Please choose the computer of {string.Join(" and ", withoutComputer)} on the Storages page first.");
+                $"Please choose the computer of {string.Join(" and ", withoutComputer.Select(name => $"“{name}”"))} on the Storages page first.");
         }
 
         await using var transaction = await _context.Database.BeginTransactionAsync(cancellationToken);

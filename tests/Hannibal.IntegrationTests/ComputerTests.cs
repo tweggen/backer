@@ -366,6 +366,21 @@ public class ComputerTests : ApiIntegrationTestBase
         await adding.Should().ThrowAsync<DbUpdateException>();
     });
 
+
+    /// <summary>Or the first updated agent of one user would pause the backups of all the others.</summary>
+    [SkippableFact]
+    public Task The_computer_of_another_user_changes_nothing() => _runAsync(async world =>
+    {
+        await _addComputersAsync("somebody-else", "theirs");
+        await _addJobAsync(world.UserId,
+            _storage(world.UserId, "local", "/srv/data"), _storage(world.UserId, "smb", "nas"));
+
+        var state = await _stateAsync(world);
+        state.StoragesWithoutComputer.Should().BeEmpty();
+        await _shouldRefuseToRunAsync(world, state.RuleId, "already waiting or running");
+        (await _acquireAsync(world.Client, null)).StatusCode.Should().Be(HttpStatusCode.OK);
+    });
+
     #endregion
 
 
@@ -382,7 +397,7 @@ public class ComputerTests : ApiIntegrationTestBase
         await _acquireAsync(world.Client, "pc");
         (await _stateAsync(world)).Should().Match<RuleStateDto>(
             s => s.StoragesWithoutComputer.Single() == "local" && !s.IsBetweenComputers);
-        await _shouldRefuseToRunAsync(world, ruleId, "choose the computer of local");
+        await _shouldRefuseToRunAsync(world, ruleId, "choose the computer of “local”");
 
         await _changeAsync(world, "local", s => s.ComputerId = "pc");
         (await _stateAsync(world)).StoragesWithoutComputer.Should().BeEmpty();
@@ -502,7 +517,8 @@ public class ComputerTests : ApiIntegrationTestBase
     {
         var response = await world.Client.PostAsync($"{V1}/rules/{ruleId}/run", null);
         response.StatusCode.Should().Be(HttpStatusCode.Conflict);
-        (await response.Content.ReadAsStringAsync()).Should().Contain(reason);
+        (await response.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>()).GetProperty("error").GetString()
+            .Should().Contain(reason);
     }
 
     /// <summary>Changes a storage as the website does. Returns the server's answer if it refuses.</summary>

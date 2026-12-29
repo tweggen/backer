@@ -265,6 +265,7 @@ public partial class HannibalService
         CancellationToken cancellationToken)
     {
         await using var transaction = await _context.Database.BeginTransactionAsync(cancellationToken);
+        // Not _lockFoldersInUseAsync: the OAuth2 callback has no current user.
         await RuleChain.LockAsync(_context, userId, cancellationToken);
 
         var storage = await _storagesOf(userId)
@@ -300,7 +301,7 @@ public partial class HannibalService
             && !await _mayMoveStorageAsync(userId, id, cancellationToken))
         {
             throw new InvalidOperationException(
-                "A job is using this storage. Its computer can be changed when the job has ended.");
+                "A job is using this storage. Its folder and its computer can be changed when the job has ended.");
         }
 
         // Track if tokens changed for reauthentication notification.
