@@ -18,6 +18,7 @@ public class ConfigHelper<TOptions> : IDisposable where TOptions : class, new()
     public IConfigurationRoot Configuration { get; }
 
     private ILogger<ConfigHelper<TOptions>> _logger;
+    private readonly object _updateLock = new();
     
     /// <param name="configDirectory">
     /// Where to look for appsettings/config.json. Leave null for the usual
@@ -97,6 +98,19 @@ public class ConfigHelper<TOptions> : IDisposable where TOptions : class, new()
             .Build()
             .GetSection(_sectionName())
             .Get<TOptions>() ?? new TOptions();
+    }
+
+    /// <summary>
+    /// Changes what is stored and keeps the rest, also if somebody else does the same just now.
+    /// </summary>
+    public void Update(Action<TOptions> change)
+    {
+        lock (_updateLock)
+        {
+            var stored = Load();
+            change(stored);
+            Save(stored);
+        }
     }
 
     /// <summary>

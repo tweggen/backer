@@ -6,7 +6,7 @@ public class AcquireParams
     public string Owner { get; set; }
     public string Networks { get; set; }
 
-    /** On which computer the agent runs. Null from an agent before version 1.5.0. */
+    /** On which computer the agent runs. Null from an agent before version 1.5.0, or that has no lasting id. */
     public string? ComputerId { get; set; }
 
     /** How people call that computer. */
