@@ -2,7 +2,9 @@ using System.Net.Http.Json;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Media;
+using Avalonia.Threading;
 using WorkerRClone.Configuration;
+using WorkerRClone.Models;
 
 namespace YourBacker;
 
@@ -21,6 +23,12 @@ public partial class ConfigWindow : Window
     {
         InitializeComponent();
         Loaded += OnLoaded;
+
+        // This window may belong to a YourBacker without a connection to the agent's hub.
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
+        timer.Tick += async (s, e) => await ShowComputerNoticeAsync();
+        Loaded += (s, e) => timer.Start();
+        Closed += (s, e) => timer.Stop();
     }
 
     private async void OnLoaded(object? sender, RoutedEventArgs e)
@@ -47,6 +55,22 @@ public partial class ConfigWindow : Window
         }
 
         await ShowVersionsAsync();
+        await ShowComputerNoticeAsync();
+    }
+
+    /// <summary>Until somebody has chosen the computer, which the agent hears from the server.</summary>
+    private async Task ShowComputerNoticeAsync()
+    {
+        try
+        {
+            var state = await _http.GetFromJsonAsync<RCloneServiceState>("/status");
+            ComputerText.Text = ComputerNotice.For(state?.StoragesWithoutComputer ?? []);
+            ComputerText.IsVisible = ComputerText.Text != null;
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"Error loading the agent's state: {ex.Message}");
+        }
     }
 
     private async Task ShowVersionsAsync()
