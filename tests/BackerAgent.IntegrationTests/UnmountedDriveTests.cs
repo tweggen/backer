@@ -9,8 +9,11 @@ using Microsoft.AspNetCore.SignalR;
 using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using TestSupport.Agent;
+using WorkerRClone.Services;
+using WorkerRClone.Services.Providers;
 using Xunit;
 using Endpoint = Hannibal.Models.Endpoint;
 
@@ -306,6 +309,103 @@ public sealed class UnmountedDriveTests : IDisposable
     }
 
 
+    [Fact]
+    public async Task AJobThatIsStillLookingForAFile_DoesNotHoldUpOtherJobs()
+    {
+        using var agent = await AgentHostFactory.CreateAsync();
+        agent.Stub.ListingsHang = true;
+        _give(agent, _job(1, Rule.RuleOperation.Sync), _job(2, Rule.RuleOperation.Copy));
+        await agent.StartAgentAsync();
+        await agent.Stub.WaitForRequestAsync("/operations/list", 1, TimeSpan.FromSeconds(30));
+
+        _ = agent.Service._triggerFetchJobAsync(CancellationToken.None);
+
+        await agent.Stub.WaitForRequestAsync("/sync/copy", 1, TimeSpan.FromSeconds(10));
+    }
+
+
+    /// <summary>Some clouds accept a refresh token only once, so the second job has to use what the first one got.</summary>
+    [Fact]
+    public async Task TwoJobsAtOnce_LogInToTheirCloudOnce()
+    {
+        var cloud = new SlowCloud();
+        using var agent = await AgentHostFactory.CreateAsync(new AgentHostOptions
+        {
+            ConfigureServices = services => services.AddSingleton<IStorageProvider>(cloud)
+        });
+        var jobs = new[] { _job(1, Rule.RuleOperation.Copy), _job(2, Rule.RuleOperation.Copy) };
+        foreach (var job in jobs)
+        {
+            job.SourceEndpoint.Storage = new Storage { Technology = cloud.Technology, UriSchema = "cloud" };
+        }
+
+        var reports = await _runAsync(agent, jobs);
+
+        reports.Should().HaveCount(2).And.OnlyContain(r => r.State == Job.JobState.DoneSuccess);
+        cloud.Logins.Should().Be(1);
+        cloud.Refreshes.Should().Be(1);
+    }
+
+    /// <summary>Slow enough for the other job to come meanwhile. Its token has expired.</summary>
+    private sealed class SlowCloud() : StorageProviderBase(NullLogger.Instance)
+    {
+        private bool _isValid;
+        public int Logins;
+        public int Refreshes;
+
+        public override string Technology => "slowcloud";
+        public override bool RequiresOAuth => false;
+
+        public override Task InitializeAsync(StorageState state, CancellationToken cancellationToken)
+        {
+            Interlocked.Increment(ref Logins);
+            return Task.Delay(500, cancellationToken);
+        }
+
+        public override async Task<TokenValidationResult> EnsureTokensValidAsync(
+            StorageState state, TimeSpan? bufferTime = null, CancellationToken cancellationToken = default)
+        {
+            if (_isValid)
+            {
+                return TokenValidationResult.AlreadyValid();
+            }
+
+            Interlocked.Increment(ref Refreshes);
+            await Task.Delay(500, cancellationToken);
+            _isValid = true;
+            return TokenValidationResult.RefreshedSuccessfully();
+        }
+
+        public override Task<Dictionary<string, string>> BuildRCloneParametersAsync(
+            StorageState state, CancellationToken cancellationToken)
+            => Task.FromResult(new Dictionary<string, string> { ["type"] = "slowcloud" });
+    }
+
+
+    /// <summary>HttpClient reports a timeout like a job that somebody stopped.</summary>
+    [Fact]
+    public async Task ATimeoutOfRClone_IsLoggedAsAnError()
+    {
+        var logger = Substitute.For<ILogger<RCloneService>>();
+        using var agent = await AgentHostFactory.CreateAsync(new AgentHostOptions
+        {
+            ConfigureServices = services => services.AddSingleton(logger)
+        });
+        await agent.StartAgentAsync();
+        var client = agent.Service._rcloneHttpClient!;
+        using var impatient = new HttpClient { BaseAddress = client.BaseAddress, Timeout = TimeSpan.FromSeconds(1) };
+        impatient.DefaultRequestHeaders.Authorization = client.DefaultRequestHeaders.Authorization;
+        agent.Service._rcloneHttpClient = impatient;
+        agent.Stub.OnTransfer = () => Thread.Sleep(TimeSpan.FromSeconds(3));
+        _give(agent, _job(1, Rule.RuleOperation.Copy));
+
+        await agent.Service._triggerFetchJobAsync(CancellationToken.None);
+
+        logger.ReceivedCalls().Select(call => call.GetArguments())
+            .Should().Contain(a => LogLevel.Error.Equals(a[0]) && $"{a[2]}".Contains(nameof(TimeoutException)));
+    }
+
+
     /// <summary>
     /// Listing a large folder in a cloud takes time. The server has to hear of the job
     /// meanwhile, and people can end it like any other.
@@ -414,7 +514,8 @@ public sealed class UnmountedDriveTests : IDisposable
             }), Arg.Any<CancellationToken>()).Returns(new Result { Status = 0 });
 
         await agent.StartAgentAsync();
-        for (int i = 1; i < jobs.Length; i++)
+        // The agent itself only asks for one after some seconds.
+        for (int i = 0; i < jobs.Length; i++)
         {
             _ = agent.Service._triggerFetchJobAsync(CancellationToken.None);
         }

@@ -60,6 +60,12 @@ public class RCloneService : BackgroundService
 
     internal readonly LocalFolders _localFolders;
 
+    /**
+     * Only one job at a time logs in to its storages. Two for the same cloud would refresh the
+     * same token, which some clouds accept only once. Never wait for a drive with this in hand.
+     */
+    private readonly SemaphoreSlim _storageLogin = new(1, 1);
+
     private readonly SilenceWatch _silenceWatch = new();
 
     // How long to wait until rclone has really ended a transfer.
@@ -904,7 +910,15 @@ public class RCloneService : BackgroundService
         /*
          * Ensure we have a valid configuration.
          */
-        await _ensureConfiguredEndpoint(es, cancellationToken);
+        await _storageLogin.WaitAsync(cancellationToken);
+        try
+        {
+            await _ensureConfiguredEndpoint(es, cancellationToken);
+        }
+        finally
+        {
+            _storageLogin.Release();
+        }
         
         return es;
     }
@@ -1203,8 +1217,9 @@ public class RCloneService : BackgroundService
                     _logger.LogWarning(
                         "Job {jobId} is not started, the rule tries again later. {message}", job.Id, e.Message);
                 }
-                else if (e is OperationCanceledException)
+                else if (e is OperationCanceledException { InnerException: not TimeoutException })
                 {
+                    // Somebody wanted that. If rclone does not answer, HttpClient cancels with a timeout inside.
                     _logger.LogInformation("Job {jobId} is not started. {message}", job.Id, e.Message);
                 }
                 else
