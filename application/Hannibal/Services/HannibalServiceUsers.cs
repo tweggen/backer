@@ -31,6 +31,7 @@ public partial class HannibalService
         await _rulesOf(userId).ExecuteDeleteAsync(cancellationToken);
         await _endpointsOf(userId).ExecuteDeleteAsync(cancellationToken);
         await _storagesOf(userId).ExecuteDeleteAsync(cancellationToken);
+        await _computersOf(userId).ExecuteDeleteAsync(cancellationToken);
         await _context.OAuthStates.Where(s => s.BackerUserId == userId).ExecuteDeleteAsync(cancellationToken);
 
         var result = await _userManager.DeleteAsync(_currentUser);

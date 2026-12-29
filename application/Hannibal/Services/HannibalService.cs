@@ -274,6 +274,9 @@ public partial class HannibalService : IHannibalService
     private IQueryable<Storage> _storagesOf(string userId)
         => _context.Storages.Where(s => s.UserId == userId);
 
+    private IQueryable<Computer> _computersOf(string userId)
+        => _context.Computers.Where(c => c.UserId == userId);
+
     private IQueryable<Endpoint> _endpointsOf(string userId)
         => _context.Endpoints.Where(e => e.UserId == userId);
 

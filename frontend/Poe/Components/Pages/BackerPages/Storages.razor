@@ -25,7 +25,7 @@
             <li><strong>Cloud Storage</strong> (OneDrive, Dropbox, Google Drive) — Create a storage entry with your email, then click "Authenticate" to connect your account via OAuth.</li>
             <li><strong>Nextcloud / ownCloud</strong> — Enter your server URL, username, and an <em>App Password</em> (recommended for security). Go to Settings → Security → Devices & sessions to create one.</li>
             <li><strong>Network Shares</strong> (SMB/CIFS) — Create one Storage entry per server + username combination. The actual share names and folder paths are specified later when creating Endpoints.</li>
-            <li><strong>Local Storage</strong> — Access folders directly on the backup agent's machine. Give it a name and a base path, such as <code>D:/Data</code> on Windows or <code>/srv/data</code> on Linux; the paths of its endpoints are relative to the base path.</li>
+            <li><strong>Local Storage</strong> — Access folders directly on the backup agent's machine. Give it a name and a base path, such as <code>D:/Data</code> on Windows or <code>/srv/data</code> on Linux; the paths of its endpoints are relative to the base path. It belongs to one computer, and only the agent of that computer works on it.</li>
             <li><strong>Networks</strong> — Optionally specify which networks this storage is available on (useful for SMB shares only accessible from certain locations).</li>
         </ul>
         <hr>
@@ -101,6 +101,13 @@ else
                             <InputText class="form-control" @bind-Value="_editingStorage.OAuth2Email" placeholder="email"/>
                         </div>
                     }
+                    @if (StorageComputer.IsInFolder(_editingStorage))
+                    {
+                        <div class="form-group">
+                            <label for="editComputer">Computer</label>
+                            @_computerField("editComputer", _editingStorage)
+                        </div>
+                    }
                     <div class="form-group">
                         <label>Networks</label>
                         <InputText class="form-control" @bind-Value="_editingStorage.Networks" placeholder="optional"/>
@@ -111,10 +118,34 @@ else
                             @_editError
                         </div>
                     }
-                    <div class="storage-card-edit-actions">
-                        <button class="btn-cancel" @onclick="_onEditStorageCancel">Cancel</button>
-                        <button class="btn-save" @onclick="_onEditStorageSubmit">Save</button>
-                    </div>
+                    @if (_affectedByMove != null)
+                    {
+                        <div class="alert alert-warning" role="alert">
+                            <p>From now on, the agent of <strong>@_computerName(_editingStorage.ComputerId)</strong> works on this storage, with the folders of that computer.</p>
+                            @if (_affectedByMove.Any(r => r.SourceEndpoint.StorageId == sto.Id))
+                            {
+                                <p>These Sync rules read from it. They <strong>delete at their destination what that computer does not have</strong>:
+                                    @string.Join(", ", _affectedByMove.Where(r => r.SourceEndpoint.StorageId == sto.Id).Select(r => $"“{r.Name}”"))</p>
+                            }
+                            @if (_affectedByMove.Any(r => r.DestinationEndpoint.StorageId == sto.Id))
+                            {
+                                <p>These Sync rules write to it. They <strong>delete on that computer what their source does not have</strong>:
+                                    @string.Join(", ", _affectedByMove.Where(r => r.DestinationEndpoint.StorageId == sto.Id).Select(r => $"“{r.Name}”"))</p>
+                            }
+                            <p class="mb-0">Change the computer?</p>
+                        </div>
+                        <div class="storage-card-edit-actions">
+                            <button class="btn-cancel" @onclick="() => _affectedByMove = null">Back</button>
+                            <button class="btn-save" @onclick="_saveEditedStorage">Change the computer</button>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="storage-card-edit-actions">
+                            <button class="btn-cancel" @onclick="_onEditStorageCancel">Cancel</button>
+                            <button class="btn-save" @onclick="_onEditStorageSubmit">Save</button>
+                        </div>
+                    }
                 </div>
             }
             else
@@ -140,6 +171,14 @@ else
                         {
                             <div class="storage-card-account">@sto.OAuth2Email</div>
                         }
+                        @if (sto.ComputerId != null)
+                        {
+                            <div class="storage-card-details">Computer: @_computerName(sto.ComputerId)</div>
+                        }
+                        else if (StorageComputer.IsMissing(sto, _listComputers.Count > 0))
+                        {
+                            <div class="storage-card-details"><strong>Its backups wait.</strong> Please choose the computer. If it is not in the list, update its agent first.</div>
+                        }
                         @if (!string.IsNullOrWhiteSpace(sto.Networks))
                         {
                             <div class="storage-card-networks">Networks: @sto.Networks</div>
@@ -152,6 +191,10 @@ else
                         @if (StorageName.Error(sto.Technology, sto.UriSchema) != null)
                         {
                             <span class="badge bg-warning">Please change the name</span>
+                        }
+                        else if (StorageComputer.IsMissing(sto, _listComputers.Count > 0))
+                        {
+                            <span class="badge bg-warning">Please choose the computer</span>
                         }
                         else if (IsCredentialBased(sto.Technology))
                         {
@@ -346,6 +389,15 @@ else
                                 </div>
                             }
                             
+                            @if (!string.IsNullOrWhiteSpace(_newStorage.Host) && StorageComputer.IsInFolder(_newStorage)
+                                 || _newStorage.Technology == LocalStorage.Technology)
+                            {
+                                <div class="mb-3">
+                                    <label for="computer" class="form-label">Computer:</label>
+                                    @_computerField("computer", _newStorage)
+                                </div>
+                            }
+
                             <div class="mb-3">
                                 <label for="networks" class="form-label">Networks (optional):</label>
                                 <InputText id="networks" placeholder="home, office" class="form-control" @bind-Value="_newStorage.Networks"/>
@@ -382,6 +434,10 @@ else
     private EditContext _editContext;
 
     private List<Storage>? _listStorages = null;
+    private List<Computer> _listComputers = new();
+
+    // The Sync rules to confirm before a storage gets another computer. Null if there is nothing to confirm.
+    private List<Hannibal.Models.Rule>? _affectedByMove = null;
     private IdentityUser? _user = null;
     private bool _showStoragesDetails = false;
     private bool _showCreateForm = false;
@@ -492,8 +548,9 @@ else
         }
     }
 
-    private void _onShowCreateForm()
+    private async Task _onShowCreateForm()
     {
+        await _rereadComputers();
         _resetNewStorageForm();
         _createError = null;
         _showCreateForm = true;
@@ -509,9 +566,40 @@ else
     private void _resetNewStorageForm()
     {
         _newStorage = Storage.Default();
+        // The server drops it if the storage turns out not to be a folder.
+        _newStorage.ComputerId = _listComputers.Count == 1 ? _listComputers[0].Id : null;
         _editContext = new EditContext(_newStorage);
         _editContext.OnValidationRequested += _onValidateNewStorage;
     }
+
+
+    private string _computerName(string? id)
+        => _listComputers.FirstOrDefault(c => c.Id == id)?.Name ?? "";
+
+
+    /// <summary>
+    /// Which computer a folder is on. Once chosen, it can be changed but not removed.
+    /// </summary>
+    private RenderFragment _computerField(string id, Storage sto) => __builder =>
+    {
+        if (_listComputers.Count == 0)
+        {
+            <div id="@id" class="form-text">No computer is known yet. The computers appear here as soon as their agents are updated.</div>
+            return;
+        }
+
+        <InputSelect id="@id" class="form-control" @bind-Value="sto.ComputerId">
+            @if (string.IsNullOrEmpty(sto.ComputerId))
+            {
+                <option value="">Please choose</option>
+            }
+            @foreach (var computer in _listComputers)
+            {
+                <option value="@computer.Id">@computer.Name (last seen @computer.LastSeen.ToLocalTime().ToString("yyyy-MM-dd HH:mm"))</option>
+            }
+        </InputSelect>
+        <small class="form-text text-muted">The computer on which this folder is. Only its agent works on it. If the computer is not in the list, update its agent first.</small>
+    };
 
 
     private async Task _onOAuthConnect(Storage? sto)
@@ -562,6 +650,8 @@ else
     private async Task _onEdit(Storage? sto)
     {
         _editError = null;
+        _affectedByMove = null;
+        await _rereadComputers();
         if (sto != null)
         {
             _editingStorageId = sto.Id;
@@ -583,8 +673,15 @@ else
     }
 
 
+    private async Task _rereadComputers()
+    {
+        _listComputers = (await HigginsServiceClient.GetComputersAsync(CancellationToken.None)).ToList();
+    }
+
+
     private async Task _rereadStorages()
     {
+        await _rereadComputers();
         _listStorages = new List<Storage>(
             (await HigginsServiceClient.GetStoragesAsync(CancellationToken.None))
             .OrderBy(st => st.Technology)
@@ -602,6 +699,7 @@ else
     
     private async Task _onEditStorageCancel()
     {
+        _affectedByMove = null;
         _editingStorageId = -1;
         _editingStorage = new() { Id = -1 };
         await InvokeAsync(StateHasChanged);      
@@ -610,6 +708,25 @@ else
 
     private async Task _onEditStorageSubmit()
     {
+        var current = _listStorages?.FirstOrDefault(s => s.Id == _editingStorageId);
+        if (current?.ComputerId != null && StorageComputer.IsInFolder(_editingStorage!)
+                                        && _editingStorage!.ComputerId != current.ComputerId)
+        {
+            var rules = await HigginsServiceClient.GetRulesAsync(
+                new ResultPage { Length = 20, Offset = 0 }, new RuleFilter(), CancellationToken.None);
+            _affectedByMove = rules.Where(r => r.Operation == Hannibal.Models.Rule.RuleOperation.Sync
+                                               && (r.SourceEndpoint.StorageId == current.Id
+                                                   || r.DestinationEndpoint.StorageId == current.Id)).ToList();
+            return;
+        }
+
+        await _saveEditedStorage();
+    }
+
+
+    private async Task _saveEditedStorage()
+    {
+        _affectedByMove = null;
         if (_editingStorage != null && _editingStorageId > 0)
         {
             // Find the original storage to preserve password if not changed

@@ -77,6 +77,9 @@ public class StorageExport
     public string? Username { get; set; }
     public string? Password { get; set; }  // Optional - can be included or omitted
     public string? Domain { get; set; }
+
+    // Storage in a folder: the id of its computer, which only the same account knows
+    public string? ComputerId { get; set; }
     
     // Metadata
     public DateTime CreatedAt { get; set; }
@@ -175,6 +178,7 @@ public partial class HannibalService
                 Username = s.Username,
                 Password = includePasswords ? s.Password : null,
                 Domain = s.Domain,
+                ComputerId = s.ComputerId,
                 CreatedAt = s.CreatedAt,
                 UpdatedAt = s.UpdatedAt
             });
@@ -345,6 +349,7 @@ public partial class HannibalService
         CancellationToken cancellationToken)
     {
         var idMap = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var knownComputers = await _computersOf(_currentUser.Id).Select(c => c.Id).ToListAsync(cancellationToken);
 
         foreach (var exp in storages)
         {
@@ -374,6 +379,10 @@ public partial class HannibalService
             }
 
             var existing = sameName.SingleOrDefault();
+            bool isInFolder = StorageComputer.IsInFolder(exp.Technology, exp.Host);
+            var computerId = !isInFolder ? null
+                : knownComputers.Contains(exp.ComputerId ?? "") ? exp.ComputerId
+                : existing?.ComputerId;
 
             if (existing != null)
             {
@@ -385,8 +394,18 @@ public partial class HannibalService
                     continue;
                 }
 
+                // See _updateStorageAsync.
+                if ((computerId != existing.ComputerId || isInFolder != StorageComputer.IsInFolder(existing))
+                    && !await _mayMoveStorageAsync(_currentUser.Id, existing.Id, cancellationToken))
+                {
+                    result.Warnings.Add($"Storage '{exp.UriSchema}' is in use by a running job - skipped");
+                    result.StoragesSkipped++;
+                    continue;
+                }
+
                 // Update existing
                 UpdateStorageFromExport(existing, exp);
+                existing.ComputerId = computerId;
                 existing.UpdatedAt = DateTime.UtcNow;
                 result.StoragesUpdated++;
             }
@@ -406,6 +425,7 @@ public partial class HannibalService
                     Username = exp.Username ?? "",
                     Password = exp.Password ?? "",
                     Domain = exp.Domain ?? "",
+                    ComputerId = computerId,
                     CreatedAt = DateTime.UtcNow,
                     UpdatedAt = DateTime.UtcNow
                 };

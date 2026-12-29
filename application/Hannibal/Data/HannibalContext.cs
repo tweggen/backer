@@ -28,6 +28,7 @@ public class HannibalContext : IdentityDbContext
     public DbSet<Storage> Storages { get; set; }
     public DbSet<Endpoint> Endpoints { get; set; }
     public DbSet<OAuthState> OAuthStates { get; set; }
+    public DbSet<Computer> Computers { get; set; }
 
 
 
@@ -43,6 +44,12 @@ public class HannibalContext : IdentityDbContext
             entity.Property(x => x.ReturnUrl).IsRequired();
             entity.Property(x => x.CreatedAt).IsRequired();
         });
+        modelBuilder.Entity<Computer>().HasKey(c => new { c.UserId, c.Id });
+        // With the user, so that a storage never gets the computer of somebody else.
+        modelBuilder.Entity<Storage>()
+            .HasOne<Computer>().WithMany()
+            .HasForeignKey(s => new { s.UserId, s.ComputerId })
+            .OnDelete(DeleteBehavior.Restrict);
     }
     
     

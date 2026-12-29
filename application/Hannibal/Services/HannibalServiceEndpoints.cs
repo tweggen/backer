@@ -39,9 +39,7 @@ public partial class HannibalService
             throw new ArgumentException($"Path '{path}' must not contain '..' segments.");
         }
 
-        bool hostIsUrl = Uri.TryCreate(storage.Host, UriKind.Absolute, out var hostUri)
-                          && (hostUri.Scheme == Uri.UriSchemeHttp || hostUri.Scheme == Uri.UriSchemeHttps);
-        if (hostIsUrl && !_gitOwnerRepoPathPattern.IsMatch(path))
+        if (GitRemoteUrl.IsHttpUrl(storage.Host) && !_gitOwnerRepoPathPattern.IsMatch(path))
         {
             throw new ArgumentException($"Path '{path}' must be exactly 'owner/repo' for a git storage with a URL host.");
         }
