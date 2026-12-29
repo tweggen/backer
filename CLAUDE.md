@@ -41,9 +41,9 @@ For this repository specifically:
   stub git process … never started"), and `AC8_LongRunningGitJob_SurvivesThe120sServerTimeout_ViaHeartbeat`
   in `Backer.E2ETests`. Those five are Windows-only by construction, not broken code. Green
   otherwise; all seven suites measured on Linux 2026-12-26 against a local PostgreSQL:
-  `Hannibal.Tests` 228 of 230 (2026-12-29), `WorkerRClone.Tests` 52 of 53 (the opt-in OneDrive check skips),
+  `Hannibal.Tests` 228 of 230 (2026-12-29), `WorkerRClone.Tests` 112 of 113 (2026-12-29, the opt-in OneDrive check skips),
   `Tools.Tests` 14 of 14 (2026-12-28), `WorkerGit.Tests` 28 of 30 (one skips), `Hannibal.IntegrationTests` 323
-  of 323 (2026-12-29), `BackerAgent.IntegrationTests` 85 of 88, `Backer.E2ETests` 12 of 13. `Hannibal.IntegrationTests`
+  of 323 (2026-12-29), `BackerAgent.IntegrationTests` 111 of 114 (2026-12-29), `Backer.E2ETests` 12 of 13. `Hannibal.IntegrationTests`
   and `Backer.E2ETests` skip cleanly with no PostgreSQL — a fully skipped suite also exits 0, so
   confirm they ran before calling integration coverage green.
 - **CI does not test the code.** `.github/workflows/process.yml` fails when `NASSAU-PROCESS.md` no longer
@@ -235,6 +235,10 @@ packaging/debian/test-deb.sh dist/backer_<version>_amd64.deb
 - **The landscape page** draws every rule, and judges by folder, never by storage: two storages may back
   up different folders to each other. `BackupLandscape` (`application/Hannibal/Models/`) decides what is
   safe to work on and what is drawn together, the page only shows it
+- **The agent looks at the folders before rclone does** (`LocalFolders`, `RCloneService._hasFileAsync`): the
+  folder of a drive that is not mounted is there and empty, so a Sync would delete the backup and a
+  destination would be the system disk, both as a success. Such a job fails with `Terminal`, which means
+  "not at once again": the server waits for the retry time of the rule
 - **An agent ends a transfer before it reports that** (`RCloneService._endJobsAsync`), because with the
   report the server may give the folders to somebody else. It also ends one that it cannot report, just
   before the server gives the job up (`JobReporting`)

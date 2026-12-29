@@ -255,14 +255,44 @@ public class RCloneClient
             {
                 TPSLimit = 2
             },
-            _filter = new Filter()
-            {
-                ExcludeRule = new () { "_backer", "desktop.ini", "Desktop.ini", ".DS_Store", "[tT]humbs.db" }
-            }
+            _filter = Filter.ForTransfers
         };
 
         JsonContent content = JsonContent.Create(syncParams, typeof(SyncParams), new MediaTypeHeaderValue("application/json"));
         var response = await _httpClient.PostAsync("/sync/sync", content, cancellationToken);
+        if (response.IsSuccessStatusCode)
+        {
+            string responseString = await response.Content.ReadAsStringAsync(cancellationToken);
+            return JsonSerializer.Deserialize<AsyncResult>(
+                responseString, 
+                new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
+        }
+        else
+        {
+            throw new Exception(await response.Content.ReadAsStringAsync(cancellationToken));
+        }
+    }
+    
+    
+    /// <summary>
+    /// Lists one folder, without those below it. The answer is in the status of the job.
+    /// </summary>
+    /// <param name="folder">Relative to the uri. The filter counts from there, like that of a transfer.</param>
+    public async Task<AsyncResult> ListAsync(string uri, string folder, CancellationToken cancellationToken)
+    {
+        /*
+         * https://rclone.org/rc/#operations-list
+         */
+        ListParams listParams = new()
+        {
+            _async = true,
+            fs = uri,
+            remote = folder,
+            _filter = Filter.ForTransfers
+        };
+
+        JsonContent content = JsonContent.Create(listParams, typeof(ListParams), new MediaTypeHeaderValue("application/json"));
+        var response = await _httpClient.PostAsync("/operations/list", content, cancellationToken);
         if (response.IsSuccessStatusCode)
         {
             string responseString = await response.Content.ReadAsStringAsync(cancellationToken);
@@ -295,10 +325,7 @@ public class RCloneClient
             {
                 TPSLimit = 2
             },
-            _filter = new Filter()
-            {
-                ExcludeRule = new () { "_backer", "desktop.ini", "Desktop.ini", ".DS_Store", "[tT]humbs.db" }
-            }
+            _filter = Filter.ForTransfers
         };
         
         JsonContent content = JsonContent.Create(copyParams, typeof(CopyParams), new MediaTypeHeaderValue("application/json"));

@@ -246,6 +246,24 @@ public class RCloneStubContractTests
     }
 
     [Fact]
+    public async Task AListing_AnswersInTheStatusOfItsJob()
+    {
+        await using var stub = await RCloneStub.StartAsync();
+        var client = new RCloneClient(stub.CreateClient());
+        stub.Folders["a"] = ["file", "b/"];
+
+        async Task<JobStatusResult> ListAsync(string folder) => await client.GetJobStatusAsync(
+            (await client.ListAsync("src:/from", folder, CancellationToken.None)).jobid, CancellationToken.None);
+
+        (await ListAsync("a")).output!.list.Should().BeEquivalentTo(new ListItem[]
+        {
+            new() { Path = "a/file", IsDir = false }, new() { Path = "a/b", IsDir = true }
+        });
+        (await ListAsync("gone")).Should().Match<JobStatusResult>(s => !s.success && s.error.Contains("not found"));
+        stub.RequestsFor("/operations/list")[0].Body.Should().Contain("desktop.ini");
+    }
+
+    [Fact]
     public async Task ScriptedSlowSuccess_ReportsRunningForTheScriptedNumberOfPolls()
     {
         await using var stub = await RCloneStub.StartAsync();
