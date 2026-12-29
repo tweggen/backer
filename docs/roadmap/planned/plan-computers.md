@@ -80,22 +80,36 @@ more condition for getting a job, next to engine and network.
 Each step is one ticket and one PR. After step 1 alone, everything works as before.
 
 ### Step 1: the server and Poe (one migration, BAK-131)
-- [ ] 1.1 Every cell of the table above, for source and destination, for local storages and git folders.
+- [x] 1.1 Every cell of the table above, for source and destination, for local storages and git folders.
       Also for `D:/…` as git folder, which a server on Linux does not recognise as a path.
-- [ ] 1.2 Jobs between clouds, SMB, Nextcloud and git addresses go to the same agents as before. A storage
+      *`ComputerTests`: the whole table, with four kinds of folders as source and as destination.
+      The server on Linux refused to save `D:/…`, so its computer could not have been chosen; it accepts it now.*
+- [x] 1.2 Jobs between clouds, SMB, Nextcloud and git addresses go to the same agents as before. A storage
       that is no longer in a folder has no computer any more; while a job uses it, that change is refused too.
-- [ ] 1.3 The computers of an account are remembered, a new name replaces the old one, and "last seen" is
+      *`ComputerTests`, for `onedrive`, `smb`, `nextcloud` and a git address, and for the change in both directions.*
+- [x] 1.3 The computers of an account are remembered, a new name replaces the old one, and "last seen" is
       not written with every request. An agent that asks twice at the same moment is there once.
-- [ ] 1.4 No account sees or can choose the computer of another one (`UserIsolationTests`). Deleting an
+      *`ComputerTests`, with six requests at once.*
+- [x] 1.4 No account sees or can choose the computer of another one (`UserIsolationTests`). Deleting an
       account deletes its computers.
-- [ ] 1.5 The computer of a storage cannot be changed while a job uses it, also not by an import. An agent
+      *`UserIsolationTests` (reading, choosing, two users on the same computer), `AccountAccessTests`; the
+      database refuses it too (`ComputerTests`).*
+- [x] 1.5 The computer of a storage cannot be changed while a job uses it, also not by an import. An agent
       that was silent and returns after the change has to stop.
-- [ ] 1.6 A storage written back by an old agent keeps its computer. Export and import as described, with a
+      *`ComputerTests`, also with an agent that takes the job at the same moment (30 rounds). "Replace all" deletes the
+      storages with their rules and jobs, as before, also while a job runs.*
+- [x] 1.6 A storage written back by an old agent keeps its computer. Export and import as described, with a
       file without the field, with an unknown computer, and with "replace all".
-- [ ] 1.7 An empty database and one with existing storages both migrate. Existing storages have no computer.
-- [ ] 1.8 Checked in a browser: choose, change with confirmation, no computer known yet, a rule that waits
+      *`ComputerTests`, seven combinations.*
+- [x] 1.7 An empty database and one with existing storages both migrate. Existing storages have no computer.
+      *`StartupMigratorTests`.*
+- [x] 1.8 Checked in a browser: choose, change with confirmation, no computer known yet, a rule that waits
       for the choice, a rule between two computers, "Run now" on both of them.
-- [ ] 1.9 `CLAUDE.md` describes the rule.
+      *Chromium against a local server with example data, all of these, and a change while a job runs. "Run now"
+      is refused with the reason. The confirmation also names the Sync rules that write to the storage, as
+      they delete on the new computer.*
+- [x] 1.9 `CLAUDE.md` describes the rule.
+      *Under "Key Domain Concepts".*
 
 ### Step 2: the agent (version 1.5.0, BAK-132)
 - [ ] 2.1 The rclone and the git worker send id and name. The id stays the same after a restart, an update
