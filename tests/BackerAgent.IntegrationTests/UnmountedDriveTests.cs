@@ -440,7 +440,6 @@ public sealed class UnmountedDriveTests : IDisposable
     public async Task AJobThatIsStillLookingForAFile_IsReported_AndCanBeEnded(string how, Job.JobState expected)
     {
         using var agent = await AgentHostFactory.CreateAsync();
-        agent.Service._checkInterval = TimeSpan.FromMilliseconds(200);
         agent.Stub.ListingsHang = true;
         var isReportedAsRunning = new TaskCompletionSource();
         var ended = new ConcurrentQueue<JobStatus>();
@@ -451,6 +450,8 @@ public sealed class UnmountedDriveTests : IDisposable
                 if (status.State == Job.JobState.Executing) isReportedAsRunning.TrySetResult();
                 else ended.Enqueue(status);
             }), Arg.Any<CancellationToken>()).Returns(new Result { Status = 0 });
+        // This starts the agent. It asks for a job only once, so everything has to be ready before.
+        agent.Service._checkInterval = TimeSpan.FromMilliseconds(200);
         await agent.StartAgentAsync();
         await isReportedAsRunning.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
@@ -524,7 +525,6 @@ public sealed class UnmountedDriveTests : IDisposable
     /// <summary>Runs the jobs side by side. Returns their last reports in the order in which they came.</summary>
     private static async Task<IReadOnlyCollection<JobStatus>> _runAsync(AgentHostFactory agent, params Job[] jobs)
     {
-        agent.Service._checkInterval = TimeSpan.FromMilliseconds(200);
         _give(agent, jobs);
         var reports = new ConcurrentQueue<JobStatus>();
         var all = new TaskCompletionSource();
@@ -536,6 +536,7 @@ public sealed class UnmountedDriveTests : IDisposable
                 if (reports.Count == jobs.Length) all.TrySetResult();
             }), Arg.Any<CancellationToken>()).Returns(new Result { Status = 0 });
 
+        agent.Service._checkInterval = TimeSpan.FromMilliseconds(200);
         await agent.StartAgentAsync();
         // The agent itself only asks for one after some seconds.
         for (int i = 0; i < jobs.Length; i++)
