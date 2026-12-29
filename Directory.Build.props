@@ -8,6 +8,6 @@
       The commit is not set here. .NET adds it by itself when it builds in a git folder,
       see Tools/VersionInfo.cs.
     -->
-    <Version>1.4.0</Version>
+    <Version>1.4.1</Version>
   </PropertyGroup>
 </Project>
