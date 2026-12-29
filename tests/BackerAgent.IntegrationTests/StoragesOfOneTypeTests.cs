@@ -27,7 +27,7 @@ public class StoragesOfOneTypeTests
     {
         var first = _cloud(1, "first");
         var second = _cloud(2, "second");
-        var job = new TaskCompletionSource<Job>();
+        var job = new TaskCompletionSource<Job?>();
         using var agent = await _startAsync([first, second], job.Task);
 
         var before = await _remotesAsync(agent);
@@ -56,7 +56,7 @@ public class StoragesOfOneTypeTests
     public async Task TwoServersOfOneType_KeepTheirLogins(string technology, string address)
     {
         Storage[] storages = [_server(1, "attic"), _server(2, "cellar")];
-        var job = new TaskCompletionSource<Job>();
+        var job = new TaskCompletionSource<Job?>();
         using var agent = await _startAsync(storages, job.Task);
         await _shouldBeApartAsync();
 
@@ -123,7 +123,7 @@ public class StoragesOfOneTypeTests
     };
 
 
-    private static async Task<AgentHostFactory> _startAsync(Storage[] storages, Task<Job> job)
+    private static async Task<AgentHostFactory> _startAsync(Storage[] storages, Task<Job?> job)
     {
         var agent = await AgentHostFactory.CreateAsync(new AgentHostOptions { ConfigureServices = _answerLogins });
         agent.Hannibal.GetStoragesAsync(Arg.Any<CancellationToken>()).Returns(storages.AsEnumerable());
@@ -132,7 +132,7 @@ public class StoragesOfOneTypeTests
         // The agent asks as soon as it runs, and then waits for this one.
         agent.Hannibal.AcquireNextJobAsync(
                 Arg.Is<AcquireParams>(p => p.Capabilities.StartsWith("rclone")), Arg.Any<CancellationToken>())
-            .Returns(_ => job, _ => Task.FromResult<Job>(null!));
+            .Returns(_ => job, _ => Task.FromResult<Job?>(null));
         await agent.StartAgentAsync();
         return agent;
     }
@@ -168,7 +168,7 @@ public class StoragesOfOneTypeTests
 
     /// <summary>Returns when rclone was told to copy, from when on it uses its configuration.</summary>
     private static async Task _runJobAsync(
-        AgentHostFactory agent, TaskCompletionSource<Job> job, Storage source, Storage destination)
+        AgentHostFactory agent, TaskCompletionSource<Job?> job, Storage source, Storage destination)
     {
         // As the server sends them: other objects than those that the agent has read before.
         job.SetResult(new Job
