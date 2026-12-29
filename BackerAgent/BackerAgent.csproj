@@ -14,10 +14,6 @@
     </PropertyGroup>
 
     <ItemGroup>
-      <InternalsVisibleTo Include="BackerAgent.IntegrationTests" />
-    </ItemGroup>
-
-    <ItemGroup>
       <ProjectReference Include="..\worker\WorkerRClone\WorkerRClone.csproj" />
       <ProjectReference Include="..\worker\WorkerGit\WorkerGit.csproj" />
     </ItemGroup>
