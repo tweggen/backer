@@ -39,6 +39,7 @@ public sealed class PostgresFixture : IAsyncLifetime
         "\"Rules\"",
         "\"Endpoints\"",
         "\"Storages\"",
+        "\"Computers\"",
         "\"oauth_state\""
     };
 

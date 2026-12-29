@@ -41,9 +41,9 @@ For this repository specifically:
   stub git process … never started"), and `AC8_LongRunningGitJob_SurvivesThe120sServerTimeout_ViaHeartbeat`
   in `Backer.E2ETests`. Those five are Windows-only by construction, not broken code. Green
   otherwise; all seven suites measured on Linux 2026-12-26 against a local PostgreSQL:
-  `Hannibal.Tests` 210 of 212 (2026-12-28), `WorkerRClone.Tests` 112 of 113 (2026-12-29, the opt-in OneDrive check skips),
-  `Tools.Tests` 14 of 14 (2026-12-28), `WorkerGit.Tests` 28 of 30 (one skips), `Hannibal.IntegrationTests` 264
-  of 264, `BackerAgent.IntegrationTests` 111 of 114 (2026-12-29), `Backer.E2ETests` 12 of 13. `Hannibal.IntegrationTests`
+  `Hannibal.Tests` 228 of 230 (2026-12-29), `WorkerRClone.Tests` 112 of 113 (2026-12-29, the opt-in OneDrive check skips),
+  `Tools.Tests` 14 of 14 (2026-12-28), `WorkerGit.Tests` 28 of 30 (one skips), `Hannibal.IntegrationTests` 323
+  of 323 (2026-12-29), `BackerAgent.IntegrationTests` 111 of 114 (2026-12-29), `Backer.E2ETests` 12 of 13. `Hannibal.IntegrationTests`
   and `Backer.E2ETests` skip cleanly with no PostgreSQL — a fully skipped suite also exits 0, so
   confirm they ran before calling integration coverage green.
 - **CI does not test the code.** `.github/workflows/process.yml` fails when `NASSAU-PROCESS.md` no longer
@@ -211,6 +211,12 @@ packaging/debian/test-deb.sh dist/backer_<version>_amd64.deb
     base path in `Host`; without one, paths start at the root. The rules for both, and the uri that
     rclone gets, are in `LocalStorage` (`application/Hannibal/Models/`), used by server, Poe and agent.
     Only agents with the capability `local-base-path` get jobs with a base path
+  - **A storage that is a folder belongs to a computer** (`Storage.ComputerId`, `StorageComputer`): local
+    ones, and git with a path in `Host`. Agents say with `AcquireParams` on which computer they run, which
+    also makes it known (`Computers`), and get only jobs whose folders are all there. Once an account has
+    a known computer, a folder without one goes to nobody until somebody chooses it on the website. An
+    agent before 1.5.0 sends no id and gets folders only until then. Changing the computer counts as
+    moving the folder: not while a job uses it. A request without the field leaves the computer as it is
 - **Endpoint**: A specific path within a Storage, relative to the base path of a local one
 - **RuleScheduler**: Event-driven scheduler that creates Jobs from Rules. Who writes to a folder comes
   before who reads it: a rule waits for its job while a rule that writes to its source has one or

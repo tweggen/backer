@@ -7,11 +7,11 @@ hosted agent, full loop) is documented in `docs/roadmap/planned/plan-e2e-test-ha
 
 | Project | Tests | Needs |
 |---|---|---|
-| `tests/Hannibal.Tests` | 212 | nothing — pure unit (2 fail on Linux, see below) |
+| `tests/Hannibal.Tests` | 230 | nothing — pure unit (2 fail on Linux, see below) |
 | `tests/WorkerRClone.Tests` | 112 + 1 opt-in | nothing — pure unit (the opt-in one needs a live OneDrive account) |
 | `tests/Tools.Tests` | 14 | nothing — pure unit |
 | `tests/WorkerGit.Tests` | 30 | nothing — pure unit (1 fails and 1 skips on Linux, see below) |
-| `tests/Hannibal.IntegrationTests` | 264 | a local PostgreSQL (skips cleanly without one) |
+| `tests/Hannibal.IntegrationTests` | 323 | a local PostgreSQL (skips cleanly without one) |
 | `tests/BackerAgent.IntegrationTests` | 114 | nothing — hosts the agent against an rclone stub, in-process or as a program of its own (3 fail on Linux, see below) |
 | `tests/Backer.E2ETests` | 13 | a local PostgreSQL (skips cleanly without one; 1 fails on Linux, see below) |
 

@@ -44,6 +44,18 @@ public partial class HannibalServiceClient
     }
 
     
+    public async Task<IEnumerable<Computer>> GetComputersAsync(CancellationToken cancellationToken)
+    {
+        var response = await _httpClient.GetAsync(
+            $"/api/hannibal/v1/computers",
+            cancellationToken);
+        response.EnsureSuccessStatusCode(); 
+        var content = await response.Content.ReadAsStringAsync(cancellationToken); 
+        return JsonSerializer.Deserialize<List<Computer>>(
+            content, new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
+    }
+
+    
     public async Task<Storage> UpdateStorageAsync(int id, Storage storage, CancellationToken cancellationToken)
     {
         var response = await _httpClient.PutAsJsonAsync(

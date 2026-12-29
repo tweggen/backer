@@ -68,6 +68,15 @@ public class UserIsolationTests : ApiIntegrationTestBase
         ["GET " + V1 + "/storages"] = async w =>
             (await w.IdsAsync(V1 + "/storages")).Should().BeEquivalentTo(w.Bravo.StorageIds),
 
+        ["GET " + V1 + "/computers"] = async w =>
+        {
+            var (status, body) = await w.SendAsync(HttpMethod.Get, V1 + "/computers");
+            status.Should().Be(HttpStatusCode.OK);
+            using var list = JsonDocument.Parse(body);
+            list.RootElement.EnumerateArray().Select(c => c.GetProperty("id").GetString())
+                .Should().Equal("bravo-computer", "shared-computer");
+        },
+
         ["GET " + V1 + "/storages/{id}"] = async w =>
         {
             await w.SameAsUnknownAsync(HttpMethod.Get, V1 + "/storages/{0}", w.Alpha.SourceStorageId);
@@ -75,9 +84,19 @@ public class UserIsolationTests : ApiIntegrationTestBase
                 .Should().Be(HttpStatusCode.OK);
         },
 
-        ["PUT " + V1 + "/storages/{id}"] = w => w.SameAsUnknownAsync(
-            HttpMethod.Put, V1 + "/storages/{0}", w.Alpha.SourceStorageId,
-            new Storage { UserId = w.Alpha.UserId, Technology = "smb", UriSchema = "taken-over" }),
+        ["PUT " + V1 + "/storages/{id}"] = async w =>
+        {
+            await w.SameAsUnknownAsync(
+                HttpMethod.Put, V1 + "/storages/{0}", w.Alpha.SourceStorageId,
+                new Storage { UserId = w.Alpha.UserId, Technology = "smb", UriSchema = "taken-over" });
+
+            foreach (var computerId in new[] { "alpha-computer", "no-such-computer" })
+            {
+                (await w.SendAsync(HttpMethod.Put, $"{V1}/storages/{w.Bravo.SourceStorageId}",
+                        _folderOn(computerId, w.Bravo.UserId))).Status
+                    .Should().Be(HttpStatusCode.BadRequest, "of {0}", computerId);
+            }
+        },
 
         ["DELETE " + V1 + "/storages/{id}"] = w => w.SameAsUnknownAsync(
             HttpMethod.Delete, V1 + "/storages/{0}", w.Alpha.SourceStorageId),
@@ -90,6 +109,8 @@ public class UserIsolationTests : ApiIntegrationTestBase
             });
             status.Should().Be(HttpStatusCode.OK);
             (await w.IdsAsync(V1 + "/storages")).Should().Contain(_idIn(body), "the caller owns what it creates");
+            (await w.SendAsync(HttpMethod.Post, V1 + "/storages", _folderOn("alpha-computer", w.Bravo.UserId))).Status
+                .Should().Be(HttpStatusCode.BadRequest);
         },
 
         ["GET " + V1 + "/endpoints"] = async w =>
@@ -213,7 +234,12 @@ public class UserIsolationTests : ApiIntegrationTestBase
             // The executing job blocks its endpoints, so finish it first.
             await w.SucceedsAsync(HttpMethod.Post, V1 + "/reportJob", _report(w.Bravo.ExecutingJobId));
 
-            var acquire = new AcquireParams { Owner = "bravo-agent", Capabilities = "rclone", Networks = "" };
+            // Both users have an agent on the same computer. Its new name is for the caller only.
+            var acquire = new AcquireParams
+            {
+                Owner = "bravo-agent", Capabilities = "rclone", Networks = "",
+                ComputerId = "shared-computer", ComputerName = "renamed"
+            };
             var (status, body) = await w.SendAsync(HttpMethod.Post, V1 + "/acquireNextJob", acquire);
             status.Should().Be(HttpStatusCode.OK);
             _idIn(body).Should().Be(w.Bravo.ReadyJobId);
@@ -487,6 +513,9 @@ public class UserIsolationTests : ApiIntegrationTestBase
             UserId = userId, Name = $"{name}-{role}", Storage = StorageOf(role), Path = "/" + role, IsActive = true
         };
 
+        context.Computers.AddRange(new[] { $"{name}-computer", "shared-computer" }.Select(
+            id => new Computer { UserId = userId, Id = id, Name = id, LastSeen = DateTime.UtcNow }));
+
         var source = EndpointOf("src");
         var destination = EndpointOf("dst");
         var rule = _rule(userId, 0, 0);
@@ -522,6 +551,7 @@ public class UserIsolationTests : ApiIntegrationTestBase
         var entities = new List<object>();
         entities.AddRange(await context.Users.Where(u => u.Id == userId).ToListAsync());
         entities.AddRange(await context.Storages.Where(s => s.UserId == userId).OrderBy(s => s.Id).ToListAsync());
+        entities.AddRange(await context.Computers.Where(c => c.UserId == userId).OrderBy(c => c.Id).ToListAsync());
         entities.AddRange(await context.Endpoints.Where(e => e.UserId == userId).OrderBy(e => e.Id).ToListAsync());
         entities.AddRange(await context.Rules.Where(r => r.UserId == userId).OrderBy(r => r.Id).ToListAsync());
         entities.AddRange(await context.Jobs.Where(j => j.UserId == userId).OrderBy(j => j.Id).ToListAsync());
@@ -550,6 +580,11 @@ public class UserIsolationTests : ApiIntegrationTestBase
         return rule;
     }
 
+
+    private static Storage _folderOn(string computerId, string userId) => new()
+    {
+        UserId = userId, Technology = "local", UriSchema = "folder", Host = "/srv/data", ComputerId = computerId
+    };
 
     private static Endpoint _endpoint(string userId, int storageId) => new()
     {

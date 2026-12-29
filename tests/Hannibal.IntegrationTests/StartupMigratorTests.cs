@@ -85,6 +85,38 @@ public class StartupMigratorTests
     }
 
     [SkippableFact]
+    public async Task AnExistingDatabase_KeepsItsStoragesWithoutAComputer()
+    {
+        _fixture.SkipIfUnavailable();
+        var databaseName = _uniqueDatabaseName();
+
+        try
+        {
+            await using var context = _contextFor(databaseName);
+            await context.Database.MigrateAsync("20261226101907_AddRuleChain");
+            await context.Database.ExecuteSqlRawAsync(
+                """
+                INSERT INTO "Storages" ("UserId", "Technology", "UriSchema", "Networks", "OAuth2Email", "ClientId",
+                    "ClientSecret", "AccessToken", "RefreshToken", "ExpiresAt", "Username", "Password", "Host",
+                    "Domain", "CreatedAt", "UpdatedAt", "IsActive")
+                VALUES ('somebody', 'local', 'mypc', '', '', '', '', '', '', now(), '', '', '/srv/data',
+                    '', now(), now(), true)
+                """);
+
+            await StartupMigrator.MigrateAsync(context, NullLogger.Instance);
+
+            var storage = await context.Storages.SingleAsync();
+            storage.Host.Should().Be("/srv/data");
+            storage.ComputerId.Should().BeNull();
+            (await context.Computers.AnyAsync()).Should().BeFalse();
+        }
+        finally
+        {
+            await _dropDatabaseAsync(databaseName);
+        }
+    }
+
+    [SkippableFact]
     public async Task ADatabaseWithoutMigrationHistory_FailsWithTheRunbookError()
     {
         _fixture.SkipIfUnavailable();

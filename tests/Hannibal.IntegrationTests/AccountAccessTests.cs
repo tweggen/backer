@@ -297,13 +297,14 @@ public class AccountAccessTests : ApiIntegrationTestBase
         context.Users.Where(u => u.Email == email).Select(u => u.Id).SingleOrDefaultAsync());
 
 
-    /// <summary>2 storages, 2 endpoints, 1 rule, 1 job, 1 rule state, 1 OAuth state.</summary>
-    private const int _seededRows = 8;
+    /// <summary>2 storages, 2 endpoints, 1 rule, 1 job, 1 rule state, 1 OAuth state, 1 computer.</summary>
+    private const int _seededRows = 9;
 
     private Task _seedAsync(string? userId) => Api.WithContextAsync(async context =>
     {
         var source = new Storage { UserId = userId!, Technology = "onedrive", UriSchema = "src", RefreshToken = "secret", IsActive = true };
-        var destination = new Storage { UserId = userId!, Technology = "smb", UriSchema = "dst", Password = "secret", IsActive = true };
+        var destination = new Storage { UserId = userId!, Technology = "local", UriSchema = "dst", Password = "secret", ComputerId = "pc", IsActive = true };
+        context.Computers.Add(new Computer { UserId = userId!, Id = "pc", Name = "Desk", LastSeen = DateTime.UtcNow });
         var sourceEndpoint = new Endpoint { Name = "src", UserId = userId!, Storage = source, Path = "/a", IsActive = true };
         var destinationEndpoint = new Endpoint { Name = "dst", UserId = userId!, Storage = destination, Path = "/b", IsActive = true };
         var rule = new Rule
@@ -329,6 +330,7 @@ public class AccountAccessTests : ApiIntegrationTestBase
 
     private Task<int> _countRowsAsync(string? userId) => Api.WithContextAsync(async context =>
         await context.Storages.CountAsync(s => s.UserId == userId)
+        + await context.Computers.CountAsync(c => c.UserId == userId)
         + await context.Endpoints.CountAsync(e => e.UserId == userId)
         + await context.Rules.CountAsync(r => r.UserId == userId)
         + await context.Jobs.CountAsync(j => j.UserId == userId)

@@ -392,6 +392,18 @@ else
     /// </summary>
     private string _describeNextRun(RuleStateDto state)
     {
+        if (state.IsBetweenComputers)
+        {
+            return "⚠ No agent can run this rule: its source and its destination are folders of two different computers. "
+                   + "Two rules can do it, one to a cloud storage and one from there.";
+        }
+
+        if (state.StoragesWithoutComputer.Count > 0)
+        {
+            var storages = string.Join(" and ", state.StoragesWithoutComputer.Select(name => $"“{name}”"));
+            return $"⏸ Waits until somebody has chosen the computer of {storages} on the Storages page.";
+        }
+
         var others = string.Join(", ", state.WaitsFor.Select(name => $"“{name}”"));
         if (state.IsHeldBack)
         {
