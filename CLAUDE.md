@@ -211,6 +211,12 @@ packaging/debian/test-deb.sh dist/backer_<version>_amd64.deb
     base path in `Host`; without one, paths start at the root. The rules for both, and the uri that
     rclone gets, are in `LocalStorage` (`application/Hannibal/Models/`), used by server, Poe and agent.
     Only agents with the capability `local-base-path` get jobs with a base path
+  - **A storage that is a folder belongs to a computer** (`Storage.ComputerId`, `StorageComputer`): local
+    ones, and git with a path in `Host`. Agents say with `AcquireParams` on which computer they run, which
+    also makes it known (`Computers`), and get only jobs whose folders are all there. Once an account has
+    a known computer, a folder without one goes to nobody until somebody chooses it on the website. An
+    agent before 1.5.0 sends no id and gets folders only until then. Changing the computer counts as
+    moving the folder: not while a job uses it. A request without the field leaves the computer as it is
 - **Endpoint**: A specific path within a Storage, relative to the base path of a local one
 - **RuleScheduler**: Event-driven scheduler that creates Jobs from Rules. Who writes to a folder comes
   before who reads it: a rule waits for its job while a rule that writes to its source has one or
