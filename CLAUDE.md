@@ -42,8 +42,8 @@ For this repository specifically:
   in `Backer.E2ETests`. Those five are Windows-only by construction, not broken code. Green
   otherwise; all seven suites measured on Linux 2026-12-26 against a local PostgreSQL:
   `Hannibal.Tests` 228 of 230 (2026-12-29), `WorkerRClone.Tests` 112 of 113 (2026-12-29, the opt-in OneDrive check skips),
-  `Tools.Tests` 14 of 14 (2026-12-28), `WorkerGit.Tests` 28 of 30 (one skips), `Hannibal.IntegrationTests` 323
-  of 323 (2026-12-29), `BackerAgent.IntegrationTests` 116 of 119 (2026-12-29), `Backer.E2ETests` 12 of 13. `Hannibal.IntegrationTests`
+  `Tools.Tests` 22 of 22 (2026-12-29), `WorkerGit.Tests` 28 of 30 (one skips), `Hannibal.IntegrationTests` 323
+  of 323 (2026-12-29), `BackerAgent.IntegrationTests` 128 of 131 (2026-12-29), `Backer.E2ETests` 13 of 14. `Hannibal.IntegrationTests`
   and `Backer.E2ETests` skip cleanly with no PostgreSQL — a fully skipped suite also exits 0, so
   confirm they ran before calling integration coverage green.
 - **CI does not test the code.** `.github/workflows/process.yml` fails when `NASSAU-PROCESS.md` no longer

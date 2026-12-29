@@ -58,10 +58,10 @@ public class TwoUsersTests
         seenByAnonymous.Clear();
 
         // The other user's rule comes first, so its job is there when the agent asks.
-        var otherRuleId = await _createRuleAsync(otherClient, "other");
+        var otherRuleId = await _createRuleAsync(otherClient, "other", null);
         var otherJob = await harness.WaitForAsync(
             context => context.Jobs.FirstOrDefaultAsync(j => j.FromRuleId == otherRuleId), "the other user's job");
-        var ownRuleId = await _createRuleAsync(harness.Client, "own");
+        var ownRuleId = await _createRuleAsync(harness.Client, "own", await harness.GetComputerIdAsync());
         var ownJob = await harness.WaitForAsync(
             context => context.Jobs.FirstOrDefaultAsync(
                 j => j.FromRuleId == ownRuleId && j.State == Job.JobState.DoneSuccess), "the own job to be done");
@@ -177,7 +177,7 @@ public class TwoUsersTests
     }
 
 
-    private static async Task<int> _createRuleAsync(HttpClient client, string name)
+    private static async Task<int> _createRuleAsync(HttpClient client, string name, string? computerId)
     {
         async Task<T> PostAsync<T>(string route, object content)
         {
@@ -189,7 +189,7 @@ public class TwoUsersTests
         async Task<int> EndpointAsync(string role)
         {
             var storage = await PostAsync<CreateStorageResult>("storages",
-                new Storage { Technology = "local", UriSchema = name + role, IsActive = true });
+                new Storage { Technology = "local", UriSchema = name + role, ComputerId = computerId, IsActive = true });
             return (await PostAsync<CreateEndpointResult>("endpoints",
                 new Endpoint { Name = name + role, StorageId = storage.Id, Path = role, IsActive = true })).Id;
         }

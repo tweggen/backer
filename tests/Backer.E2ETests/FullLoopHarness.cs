@@ -5,6 +5,7 @@ using System.Net.Http.Json;
 using Hannibal;
 using Hannibal.Client.Configuration;
 using Hannibal.Data;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using TestSupport.Agent;
 using TestSupport.Api;
@@ -197,6 +198,13 @@ public sealed class FullLoopHarness : IAsyncDisposable
 
         return AgentHostFactory.CreateAsync(agentOptions);
     }
+
+    /// <summary>
+    /// The computer of <see cref="Agent"/>, once the server knows it. Without it, nobody gets the jobs of a
+    /// storage that is a folder.
+    /// </summary>
+    public async Task<string> GetComputerIdAsync() =>
+        (await WaitForAsync(context => context.Computers.SingleOrDefaultAsync(), "the agent to ask for a job")).Id;
 
     /// <summary>Configures the account in the running agent, as YourBacker does.</summary>
     /// <returns>What the agent wants the user to know.</returns>

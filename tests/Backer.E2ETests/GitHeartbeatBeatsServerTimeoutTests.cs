@@ -206,6 +206,7 @@ public class GitHeartbeatBeatsServerTimeoutTests
                 Technology = "git",
                 UriSchema = uriSchema,
                 Host = host,
+                ComputerId = await harness.GetComputerIdAsync(),
                 IsActive = true
             });
 
