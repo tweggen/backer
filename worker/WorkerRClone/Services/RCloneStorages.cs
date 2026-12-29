@@ -15,7 +15,11 @@ public class RCloneStorages
     private readonly ILogger<RCloneStorages> _logger;
     private readonly IStorageProviderFactory _providerFactory;
     
-    private readonly SortedDictionary<string, StorageState> _mapStorageStates = new();
+    // Several jobs may start at the same time.
+    private readonly object _lo = new();
+
+    // By storage, as each has its own login. With another technology, it needs another state.
+    private readonly SortedDictionary<(int Id, string Technology), StorageState> _mapStorageStates = new();
 
     public RCloneStorages(
         ILogger<RCloneStorages> logger,
@@ -40,14 +44,18 @@ public class RCloneStorages
         CancellationToken cancellationToken,
         bool forceRefresh = false)
     {
-        if (forceRefresh)
+        var key = (storage.Id, storage.Technology);
+        lock (_lo)
         {
-            _mapStorageStates.Remove(storage.Technology);
-        }
+            if (forceRefresh)
+            {
+                _mapStorageStates.Remove(key);
+            }
 
-        if (_mapStorageStates.TryGetValue(storage.Technology, out var existing))
-        {
-            return existing;
+            if (_mapStorageStates.TryGetValue(key, out var existing))
+            {
+                return existing;
+            }
         }
 
         var state = await CreateStorageStateAsync(storage, cancellationToken);
@@ -59,7 +67,10 @@ public class RCloneStorages
          */
         if (state.RCloneParameters.Count > 0)
         {
-            _mapStorageStates[storage.Technology] = state;
+            lock (_lo)
+            {
+                _mapStorageStates[key] = state;
+            }
         }
 
         return state;
@@ -115,7 +126,11 @@ public class RCloneStorages
     /// </summary>
     public void ClearStorageStates()
     {
-        _mapStorageStates.Clear();
+        lock (_lo)
+        {
+            _mapStorageStates.Clear();
+        }
+
         _logger.LogInformation("RCloneStorages: Cleared all storage states for reauth");
     }
 
