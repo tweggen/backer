@@ -118,25 +118,25 @@ else
                             @_editError
                         </div>
                     }
-                    @if (_affectedByMove != null)
+                    @if (_affectedByComputer != null)
                     {
                         <div class="alert alert-warning" role="alert">
-                            <p>From now on, the agent of <strong>@_computerName(_editingStorage.ComputerId)</strong> works on this storage, with the folders of that computer.</p>
-                            @if (_affectedByMove.Any(r => r.SourceEndpoint.StorageId == sto.Id))
+                            <p>From now on, only the agent of <strong>@_computerLabel(_listComputers.First(c => c.Id == _editingStorage.ComputerId))</strong> works on this storage. Please check that its folders really are on that computer.</p>
+                            @if (_affectedByComputer.Any(r => r.SourceEndpoint.StorageId == sto.Id))
                             {
                                 <p>These Sync rules read from it. They <strong>delete at their destination what that computer does not have</strong>:
-                                    @string.Join(", ", _affectedByMove.Where(r => r.SourceEndpoint.StorageId == sto.Id).Select(r => $"“{r.Name}”"))</p>
+                                    @string.Join(", ", _affectedByComputer.Where(r => r.SourceEndpoint.StorageId == sto.Id).Select(r => $"“{r.Name}”"))</p>
                             }
-                            @if (_affectedByMove.Any(r => r.DestinationEndpoint.StorageId == sto.Id))
+                            @if (_affectedByComputer.Any(r => r.DestinationEndpoint.StorageId == sto.Id))
                             {
                                 <p>These Sync rules write to it. They <strong>delete on that computer what their source does not have</strong>:
-                                    @string.Join(", ", _affectedByMove.Where(r => r.DestinationEndpoint.StorageId == sto.Id).Select(r => $"“{r.Name}”"))</p>
+                                    @string.Join(", ", _affectedByComputer.Where(r => r.DestinationEndpoint.StorageId == sto.Id).Select(r => $"“{r.Name}”"))</p>
                             }
-                            <p class="mb-0">Change the computer?</p>
+                            <p class="mb-0">Is this the right computer?</p>
                         </div>
                         <div class="storage-card-edit-actions">
-                            <button class="btn-cancel" @onclick="() => _affectedByMove = null">Back</button>
-                            <button class="btn-save" @onclick="_saveEditedStorage">Change the computer</button>
+                            <button class="btn-cancel" @onclick="() => _affectedByComputer = null">Back</button>
+                            <button class="btn-save" @onclick="_saveEditedStorage">Yes, save</button>
                         </div>
                     }
                     else
@@ -436,8 +436,8 @@ else
     private List<Storage>? _listStorages = null;
     private List<Computer> _listComputers = new();
 
-    // The Sync rules to confirm before a storage gets another computer. Null if there is nothing to confirm.
-    private List<Hannibal.Models.Rule>? _affectedByMove = null;
+    // The Sync rules to confirm before a storage gets a computer. Null if there is nothing to confirm.
+    private List<Hannibal.Models.Rule>? _affectedByComputer = null;
     private IdentityUser? _user = null;
     private bool _showStoragesDetails = false;
     private bool _showCreateForm = false;
@@ -577,6 +577,11 @@ else
         => _listComputers.FirstOrDefault(c => c.Id == id)?.Name ?? "";
 
 
+    // Two computers may have the same name.
+    private static string _computerLabel(Computer computer)
+        => $"{computer.Name} (last seen {computer.LastSeen.ToLocalTime():yyyy-MM-dd HH:mm})";
+
+
     /// <summary>
     /// Which computer a folder is on. Once chosen, it can be changed but not removed.
     /// </summary>
@@ -595,7 +600,7 @@ else
             }
             @foreach (var computer in _listComputers)
             {
-                <option value="@computer.Id">@computer.Name (last seen @computer.LastSeen.ToLocalTime().ToString("yyyy-MM-dd HH:mm"))</option>
+                <option value="@computer.Id">@_computerLabel(computer)</option>
             }
         </InputSelect>
         <small class="form-text text-muted">The computer on which this folder is. Only its agent works on it. If the computer is not in the list, update its agent first.</small>
@@ -650,7 +655,7 @@ else
     private async Task _onEdit(Storage? sto)
     {
         _editError = null;
-        _affectedByMove = null;
+        _affectedByComputer = null;
         await _rereadComputers();
         if (sto != null)
         {
@@ -699,7 +704,7 @@ else
     
     private async Task _onEditStorageCancel()
     {
-        _affectedByMove = null;
+        _affectedByComputer = null;
         _editingStorageId = -1;
         _editingStorage = new() { Id = -1 };
         await InvokeAsync(StateHasChanged);      
@@ -709,14 +714,16 @@ else
     private async Task _onEditStorageSubmit()
     {
         var current = _listStorages?.FirstOrDefault(s => s.Id == _editingStorageId);
-        if (current?.ComputerId != null && StorageComputer.IsInFolder(_editingStorage!)
-                                        && _editingStorage!.ComputerId != current.ComputerId)
+        // Empty as long as nobody has chosen one.
+        if (current != null && StorageComputer.IsInFolder(_editingStorage!)
+                            && !string.IsNullOrEmpty(_editingStorage!.ComputerId)
+                            && _editingStorage.ComputerId != current.ComputerId)
         {
             var rules = await HigginsServiceClient.GetRulesAsync(
                 new ResultPage { Length = 20, Offset = 0 }, new RuleFilter(), CancellationToken.None);
-            _affectedByMove = rules.Where(r => r.Operation == Hannibal.Models.Rule.RuleOperation.Sync
-                                               && (r.SourceEndpoint.StorageId == current.Id
-                                                   || r.DestinationEndpoint.StorageId == current.Id)).ToList();
+            _affectedByComputer = rules.Where(r => r.Operation == Hannibal.Models.Rule.RuleOperation.Sync
+                                                   && (r.SourceEndpoint.StorageId == current.Id
+                                                       || r.DestinationEndpoint.StorageId == current.Id)).ToList();
             return;
         }
 
@@ -726,7 +733,7 @@ else
 
     private async Task _saveEditedStorage()
     {
-        _affectedByMove = null;
+        _affectedByComputer = null;
         if (_editingStorage != null && _editingStorageId > 0)
         {
             // Find the original storage to preserve password if not changed
