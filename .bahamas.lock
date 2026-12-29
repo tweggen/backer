@@ -1,6 +1,6 @@
 # Written by bahamas. Do not edit; run bahamas upgrade.
 format = 0
-bahamas = "v0.2.0"
+bahamas = "v0.3.0"
 targets = ["claude-md"]
 tags = []
 
@@ -9,16 +9,16 @@ git = "https://github.com/tweggen/nassau-process"
 ref = "main"
 process = "process"
 binding = "bindings/house.toml"
-commit = "80862d362ec649073d84a51380d12beb8484ac91"
+commit = "45fc30bf3d607b6ae59d0f4c60bc1876067d6cfd"
 
 [params.github]
 repo = "tweggen/backer"
 
 [process]
 name = "nassau"
-version = "1.0.0"
+version = "1.1.0"
 output = "NASSAU-PROCESS.md"
-sha256 = "0f45b1edef09acb8fd0b1d62dc495e0da7d54ef4fb92ca2f6ecb15ebf091bbfc"
+sha256 = "659c4cefd0dedfd97652e22121d1afd792f2cac081e0962fde9d8dc736d51b66"
 
 [binding]
 name = "house"
@@ -31,4 +31,4 @@ github = "builtin"
 thinktank = "f5996128bdafa2f1e201e363bafa50ef2f2c1f952cf3207be6af0897b878d7c4"
 
 [outputs]
-"NASSAU-PROCESS.md" = "cb5cb698ff22d10a46cf1dcb37930b0644f7444689f0c5f1e14892128d05a35b"
+"NASSAU-PROCESS.md" = "278077a996fa9db5a5e6e6b82da2f35d6d62b8c8135df3a2dbd749f83569f1e0"

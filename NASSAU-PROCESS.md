@@ -1,4 +1,4 @@
-<!-- Compiled by bahamas: process nassau 1.0.0, binding house. Do not edit; change the source and run bahamas sync. -->
+<!-- Compiled by bahamas: process nassau 1.1.0, binding house. Do not edit; change the source and run bahamas sync. -->
 
 # Nassau Process
 
@@ -154,3 +154,8 @@ status reports short. The owner reads the first lines.
 This text is compiled. Change its source in the repository `nassau-process`, by PR, never the compiled
 file, and record the reason in thinktank. A rule that is specific
 to one repository goes in that repository's `CLAUDE.md`, not here.
+
+**Whoever reviews a pull request that changes `.bahamas.toml` checks the source, the binding and the
+repository name in it,** and that no other parameter was added without a reason. These values decide
+what agents are told, and parameters are copied into this text. A green check only shows that the
+text fits them, not that they are right.

@@ -14,8 +14,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
-      VERSION: v0.2.0
-      SHA256: f04a3ea6b795ea267ebc1e9976fbecb460aead7a14cdb46029e38633c0d692eb
+      VERSION: v0.3.0
+      SHA256: dec4a94cddcccaa4299a80961e0b0d2343242427226ad00e30886bb1526cf28b
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
