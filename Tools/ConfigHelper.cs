@@ -2,6 +2,7 @@
 using System;
 using System.IO;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
@@ -114,24 +115,21 @@ public class ConfigHelper<TOptions> : IDisposable where TOptions : class, new()
     }
 
     /// <summary>
-    /// Save the full options object atomically.
+    /// Save the full options object atomically. Other sections of the file stay.
     /// </summary>
     public void Save(TOptions options)
     {
-        // Wrap the options under the section
-        var wrapper = new Dictionary<string, TOptions>
-        {
-            { _sectionName(), options }
-        };
+        // Read as the configuration reads it: people may have written it by hand.
+        var file = File.Exists(_configFilePath)
+            ? JsonNode.Parse(File.ReadAllText(_configFilePath),
+                new JsonNodeOptions { PropertyNameCaseInsensitive = true },
+                new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true })!.AsObject()
+            : new JsonObject();
 
-        var json = JsonSerializer.Serialize(wrapper,
-            new JsonSerializerOptions
-            {
-                WriteIndented = true,
-                DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
-            });
+        file[_sectionName()] = JsonSerializer.SerializeToNode(options,
+            new JsonSerializerOptions { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull });
 
-        PrivateFile.Write(_configFilePath, json);
+        PrivateFile.Write(_configFilePath, file.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
     }
 
     private static string _sectionName()

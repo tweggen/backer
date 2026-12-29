@@ -13,6 +13,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using NSubstitute;
 using TestSupport.Agent;
 using Tools;
@@ -59,7 +60,12 @@ public sealed class ComputerTests : IDisposable
     [Fact]
     public async Task WithoutAnIdOfTheSystem_TheAgentKeepsItsOwn()
     {
-        await File.WriteAllTextAsync(ConfigFile, """{"RCloneService": {"BackerUsername": "me@example.com"}}""");
+        await File.WriteAllTextAsync(ConfigFile, """
+            { // written by hand
+              "gitWorker": {"GitPath": "/opt/git"},
+              "rcloneService": {"BackerUsername": "me@example.com"},
+            }
+            """);
 
         using var helper = _configHelper();
         var identifier = _identifier(() => null, helper);
@@ -69,6 +75,10 @@ public sealed class ComputerTests : IDisposable
         var computer = computers.Distinct().Should().ContainSingle().Subject!;
         computer.Id.Should().MatchRegex("^[0-9a-f]{32}$");
         helper.Load().BackerUsername.Should().Be("me@example.com");
+        using (var reread = _configHelper())
+        {
+            reread.Configuration["GitWorker:GitPath"].Should().Be("/opt/git", "nobody asked the agent to change that");
+        }
         (await _identifyAsync(() => null)).Should().Be(computer, "a restart changes nothing");
 
         // The settings of this computer were copied to another one, which has an id.
@@ -135,6 +145,23 @@ public sealed class ComputerTests : IDisposable
         agent.StoredOptions().Should().Match<RCloneServiceOptions>(
             o => o.BackerPassword == "new" && o.ComputerId == (hasSystemId ? null : computer.ComputerId));
         (await client.GetStringAsync("/config")).Should().NotContain(computer.ComputerId);
+    }
+
+
+    /// <summary>
+    /// Saving its own id changes the settings while the agent is starting. If the service is made but
+    /// not started, an exception there ends the whole program, here that of the tests.
+    /// </summary>
+    [Fact]
+    public async Task SettingsThatChangeDuringTheStart_AreUsed()
+    {
+        using var agent = await AgentHostFactory.CreateAsync(new AgentHostOptions
+        {
+            ConfigureServices = services => services.AddSingleton<IOptionsMonitor<RCloneServiceOptions>>(
+                sp => new ChangedAtOnce(ActivatorUtilities.CreateInstance<OptionsMonitor<RCloneServiceOptions>>(sp)))
+        });
+
+        await agent.StartAgentAsync();
     }
 
 
@@ -285,6 +312,28 @@ public sealed class ComputerTests : IDisposable
     private sealed class SystemIdFrom(Func<Guid?> read) : SystemId
     {
         public override Guid? Read() => read();
+    }
+
+    /// <summary>Has no user name until somebody listens, and tells the listener at once.</summary>
+    private sealed class ChangedAtOnce(IOptionsMonitor<RCloneServiceOptions> real) : IOptionsMonitor<RCloneServiceOptions>
+    {
+        private bool _isChanged;
+
+        public RCloneServiceOptions CurrentValue => Get(null);
+
+        public RCloneServiceOptions Get(string? name)
+        {
+            var options = new RCloneServiceOptions(real.Get(name));
+            if (!_isChanged) options.BackerUsername = null;
+            return options;
+        }
+
+        public IDisposable? OnChange(Action<RCloneServiceOptions, string?> listener)
+        {
+            _isChanged = true;
+            listener(CurrentValue, null);
+            return real.OnChange(listener);
+        }
     }
 
     private sealed class RecordingLogger

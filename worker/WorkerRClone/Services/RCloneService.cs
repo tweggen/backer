@@ -155,6 +155,15 @@ public class RCloneService : BackgroundService
                 _logger.LogInformation("Using options.");
                 _options = updated;
                 _areOptionsValid = true;
+
+                /*
+                 * Not started yet: StartAsync is still to check the configuration, and then
+                 * finds this one. The agent itself changes it that early, see ComputerIdentifier.
+                 */
+                if (_stateMachine == null)
+                {
+                    return;
+                }
                 
                 /*
                  * Note: CheckConfig will also start the operation if autostart

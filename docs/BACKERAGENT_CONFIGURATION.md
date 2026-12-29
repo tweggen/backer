@@ -61,7 +61,7 @@ Sources are listed lowest to highest precedence:
     the service and to administrators, also when it updates an existing installation. It then also
     empties the logs and `Config\git-cache`
   - On Linux and macOS a new directory, `config.json` and `backer-rclone.conf` are for their owner only
-- **`Save(TOptions)`**: writes the options wrapped in the section name (e.g. `{"RCloneService": {...}}`) atomically to `config.json`
+- **`Save(TOptions)`**: writes the options wrapped in the section name (e.g. `{"RCloneService": {...}}`) atomically to `config.json`. Other sections of the file stay
 - **`Load()`**: reads back what `Save` wrote, without the other sources
 - **`Update(change)`**: changes some of it and keeps the rest
 - The `PUT /config` endpoint in `Program.cs` calls `configHelper.Update()` — this is how YourBacker (the desktop app) writes configuration to the agent
@@ -246,7 +246,7 @@ is exempt from the second check. There is no login: every program on this comput
 | `/jobtransfers` | GET | Get current job transfer statistics |
 | `/health` | GET | Health check |
 
-`PUT /config` accepts nothing else: what the agent starts and where it writes its files is not for the desktop control app to decide. Other settings in the `RCloneService` section of `config.json` stay; other sections are lost, as `Save` writes only this one.
+`PUT /config` accepts nothing else: what the agent starts and where it writes its files is not for the desktop control app to decide. Everything else in `config.json` stays, also other sections, but not comments.
 
 ## Key Files
 
