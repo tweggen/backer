@@ -145,6 +145,33 @@ in the wrong folder. An agent that knows it therefore asks for jobs with the cap
 `rclone,local-base-path`. Without that word the server hands out no job with a base path: the job
 stays `Ready`, and the server's log names the agent to update.
 
+## Drives that are not mounted
+
+The folder of a drive that is not mounted is usually still there, and empty. rclone would then delete the
+whole backup (Sync), or write it to the system disk (as destination), and call both a success. So before
+the agent starts a transfer, it looks at the folders. It does not start the job
+
+- if the source of a **Sync** has no file, whatever the storage. Folders without files, symbolic links and what
+  Backer never transfers (`desktop.ini`, `.DS_Store` and the like) do not count, as rclone sees none of them
+- if a local folder is in or below a mount point of `/etc/fstab` where nothing is mounted (Linux). For a
+  source that also applies to mount points below it. `noauto` makes no difference, CD drives do not count.
+  An automount gets the chance to mount first
+- if the base path of a local storage does not exist, for example `/media/me/USB` or `E:/`
+- if a local folder does not answer within 30 seconds, for example on a network drive that is gone
+
+The log says which folder and why (`Job … is not started`). The rule tries again after its minimum retry
+time (15 minutes if it has none), so it goes on by itself once the drive is there. Until then, a Sync that
+reads the destination of this job waits as after any other failure.
+
+**You emptied the source on purpose?** Then empty the destination yourself.
+
+**Not recognised:** a destination on a drive that is mounted by hand and is not in `/etc/fstab`, if its folder
+is there without the drive. Either add it to `/etc/fstab` with `noauto`, or use a folder that only exists on
+the drive as the base path of the storage. The same goes for a drive that has a systemd mount unit only, and
+on Windows for a drive that is mounted into a folder.
+
+Git jobs need none of this: an unmounted folder is no repository, and git refuses it as source and destination.
+
 ## The rclone process
 
 The agent always starts its own rclone and stops it again when it stops. rclone listens on a free
