@@ -151,11 +151,12 @@ The folder of a drive that is not mounted is usually still there, and empty. rcl
 whole backup (Sync), or write it to the system disk (as destination), and call both a success. So before
 the agent starts a transfer, it looks at the folders. It does not start the job
 
-- if the source of a **Sync** has no file, whatever the storage. Folders without files, symbolic links and what
-  Backer never transfers (`desktop.ini`, `.DS_Store` and the like) do not count, as rclone sees none of them
+- if the source of a **Sync** has no file, whatever the storage. Folders without files or that cannot be read,
+  symbolic links and what Backer never transfers (`desktop.ini`, `.DS_Store` and the like) do not count, as rclone sees none of them
 - if a local folder is in or below a mount point of `/etc/fstab` where nothing is mounted (Linux). For a
-  source that also applies to mount points below it. `noauto` makes no difference, CD drives do not count.
-  An automount gets the chance to mount first
+  source that also applies to mount points below it. `noauto` makes no difference. Lines of the type
+  `iso9660` (CD) do not count, but those of the type `auto` for a CD or floppy drive do. An automount gets the
+  chance to mount first
 - if the base path of a local storage does not exist, for example `/media/me/USB` or `E:/`
 - if a local folder does not answer within 30 seconds, for example on a network drive that is gone
 
@@ -164,6 +165,13 @@ time (15 minutes if it has none), so it goes on by itself once the drive is ther
 reads the destination of this job waits as after any other failure.
 
 **You emptied the source on purpose?** Then empty the destination yourself.
+
+**A drive below the source is usually not mounted?** Then its rule never runs, for example with the source
+`/home/me` and a `noauto` line for `/home/me/stick`. Remove the line from `/etc/fstab` if nobody needs it,
+or move its mount point out of the source, or make rules for the folders beside it.
+
+**The agent cannot read `/etc/fstab`,** because the system keeps it for root? Then it logs a warning and goes on
+without this check. The other ones still apply.
 
 **Not recognised:** a destination on a drive that is mounted by hand and is not in `/etc/fstab`, if its folder
 is there without the drive. Either add it to `/etc/fstab` with `noauto`, or use a folder that only exists on
