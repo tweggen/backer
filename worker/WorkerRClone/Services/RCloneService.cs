@@ -58,7 +58,7 @@ public class RCloneService : BackgroundService
     internal TimeSpan _maxSilence = JobReporting.AgentGivesUpAfter;
     internal TimeSpan _checkInterval = TimeSpan.FromSeconds(5);
 
-    internal readonly LocalFolders _localFolders = new();
+    internal readonly LocalFolders _localFolders;
 
     private readonly SilenceWatch _silenceWatch = new();
 
@@ -129,6 +129,7 @@ public class RCloneService : BackgroundService
         _logger = logger;
         _logger.LogInformation($"RCloneService: Starting {_ownerId}.");
         
+        _localFolders = new LocalFolders(logger);
         _processManager = processManager;
         _options = optionsMonitor.CurrentValue;
         _rcloneStorages = rcloneStorages;
@@ -960,14 +961,7 @@ public class RCloneService : BackgroundService
                 await Task.Delay(100, cancellationToken);
             }
 
-            lock (_lo)
-            {
-                if (!_isKnown(runningJob))
-                {
-                    return null;
-                }
-            }
-
+            // If somebody ended the job meanwhile, that is noticed before anything else starts.
             if (!status.success)
             {
                 throw new FolderNotReadyException(
@@ -1024,10 +1018,24 @@ public class RCloneService : BackgroundService
                         return;
                     case false:
                         throw new FolderNotReadyException(
-                            $"There is no file in the source '{js.SourceEndpointState.Uri}'. The Sync would delete everything in "
-                            + $"'{js.DestinationEndpointState.Uri}'. Is a drive not mounted? If the source is empty on purpose, "
-                            + "please empty the destination yourself.");
+                            $"No file was found in the source '{js.SourceEndpointState.Uri}', and the Sync would delete everything in "
+                            + $"'{js.DestinationEndpointState.Uri}'. Is a drive not mounted, or a folder not readable? If the source "
+                            + "is empty on purpose, please empty the destination yourself.");
                 }
+            }
+
+            // All this may have taken a while.
+            lock (_lo)
+            {
+                if (runningJob.RCloneJobId != 0 && !_isKnown(runningJob))
+                {
+                    return;
+                }
+            }
+
+            if (_state.State != RCloneServiceState.ServiceState.Running)
+            {
+                throw new OperationCanceledException("Somebody pressed \"Stop\", or rclone is being restarted.");
             }
 
             AsyncResult? asyncResult;
@@ -1060,7 +1068,7 @@ public class RCloneService : BackgroundService
 
             if (_state.State != RCloneServiceState.ServiceState.Running)
             {
-                // Somebody pressed "Stop" while the job was being started.
+                // Too late for the check above.
                 await _endJobsAsync(j => j.Job == job, Job.JobState.DoneFailure, cancellationToken);
             }
 
@@ -1194,6 +1202,10 @@ public class RCloneService : BackgroundService
                 {
                     _logger.LogWarning(
                         "Job {jobId} is not started, the rule tries again later. {message}", job.Id, e.Message);
+                }
+                else if (e is OperationCanceledException)
+                {
+                    _logger.LogInformation("Job {jobId} is not started. {message}", job.Id, e.Message);
                 }
                 else
                 {
@@ -1690,11 +1702,12 @@ public class RCloneService : BackgroundService
          */
         if (!_isConnectionSubscribed)
         {
-            _hannibalConnection.On("NewJobAvailable", async () =>
+            _hannibalConnection.On("NewJobAvailable", () =>
             {
                 if (_state.State == RCloneServiceState.ServiceState.Running)
                 {
-                    await _triggerFetchJobAsync(CancellationToken.None);
+                    // Not awaited: until the job runs, the connection would handle no other event.
+                    _ = _triggerFetchJobAsync(CancellationToken.None);
                 }
             });
             

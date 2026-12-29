@@ -127,6 +127,12 @@ public sealed class RCloneStub : IAsyncDisposable
     /// </summary>
     public Dictionary<string, string[]> Folders { get; } = new() { [""] = ["a-file"] };
 
+    /// <summary>Runs while the stub is asked to start a transfer, before it answers.</summary>
+    public Action? OnTransfer { get; set; }
+
+    /// <summary>Runs when a listing has finished, before the stub says so.</summary>
+    public Action? OnListed { get; set; }
+
     /// <summary>When true, a listing never finishes until it is stopped.</summary>
     public bool ListingsHang { get; set; }
 
@@ -304,6 +310,8 @@ public sealed class RCloneStub : IAsyncDisposable
         Map(app, "/job/status", request =>
         {
             var jobId = GetJobId(request);
+            JsonObject status;
+            bool isListed;
 
             lock (_lock)
             {
@@ -318,8 +326,16 @@ public sealed class RCloneStub : IAsyncDisposable
                     throw new StubRequestException($"job not found: {jobId}");
                 }
 
-                return job.ToStatusJson();
+                status = job.ToStatusJson();
+                isListed = job is { Finished: true, Output: not null };
             }
+
+            if (isListed)
+            {
+                OnListed?.Invoke();
+            }
+
+            return status;
         });
 
         Map(app, "/job/stop", request =>
@@ -366,6 +382,7 @@ public sealed class RCloneStub : IAsyncDisposable
 
     private JsonObject StartJob(string kind, RecordedRequest request)
     {
+        OnTransfer?.Invoke();
         lock (_lock)
         {
             var id = ++_nextJobId;

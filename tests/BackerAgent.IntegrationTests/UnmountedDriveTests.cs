@@ -1,7 +1,14 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using FluentAssertions;
+using Hannibal;
 using Hannibal.Models;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.SignalR;
+using Microsoft.AspNetCore.SignalR.Client;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using NSubstitute;
 using TestSupport.Agent;
 using Xunit;
@@ -55,6 +62,28 @@ public sealed class UnmountedDriveTests : IDisposable
 
         agent.Stub.RequestsFor("/operations/list").Select(r => r.GetString("remote"))
             .Should().NotContain("b/c/d", "one file is enough");
+    }
+
+
+    /// <summary>The last listing was a success, and yet nothing may start.</summary>
+    [Fact]
+    public async Task AJobThatIsAbortedAfterTheSearch_DoesNotStart()
+    {
+        using var agent = await AgentHostFactory.CreateAsync();
+        var isAborted = 0;
+        agent.Stub.OnListed = () =>
+        {
+            if (Interlocked.Exchange(ref isAborted, 1) == 0)
+            {
+                agent.Service.AbortJobAsync(1, CancellationToken.None).Wait();
+            }
+        };
+
+        var reports = await _runAsync(agent, _job(1, Rule.RuleOperation.Sync));
+        await Task.Delay(TimeSpan.FromSeconds(1));
+
+        reports.Should().ContainSingle().Which.State.Should().Be(Job.JobState.Cancelled);
+        agent.Stub.RequestsFor("/sync/sync").Should().BeEmpty();
     }
 
 
@@ -139,6 +168,109 @@ public sealed class UnmountedDriveTests : IDisposable
             : _job(1, operation, destinationBasePath: drive));
 
         _shouldHaveFailedUntilLater(agent, reports);
+    }
+
+
+    /// <summary>The files of a drive below the source would be missing. A destination does not need it.</summary>
+    [SkippableFact]
+    public async Task ADriveBelowTheFolder_OnlyCountsForASource()
+    {
+        Skip.If(OperatingSystem.IsWindows(), "Windows has no fstab");
+        var source = Directory.CreateDirectory(Path.Combine(_root, "source")).FullName;
+        var destination = Directory.CreateDirectory(Path.Combine(_root, "destination")).FullName;
+        foreach (var (folderOfDrive, isStarted) in new[] { (source + "/from", false), (destination + "/to", true) })
+        {
+            using var agent = await AgentHostFactory.CreateAsync();
+            agent.Service._localFolders._fstab = _write("fstab", $"UUID=1 {folderOfDrive}/drive ext4 defaults 0 2");
+
+            var reports = await _runAsync(agent, _job(1, Rule.RuleOperation.Copy, source, destination));
+
+            if (isStarted)
+            {
+                reports.Should().ContainSingle().Which.State.Should().Be(Job.JobState.DoneSuccess);
+            }
+            else
+            {
+                _shouldHaveFailedUntilLater(agent, reports);
+            }
+        }
+    }
+
+
+    /// <summary>A cloud whose files are gone is no reason to delete the backup either.</summary>
+    [Fact]
+    public async Task ASync_WithoutAnyFileInItsSource_IsNotStarted_WhateverTheStorage()
+    {
+        using var agent = await AgentHostFactory.CreateAsync();
+        _setFolders(agent, "");
+        var job = _job(1, Rule.RuleOperation.Sync);
+        job.SourceEndpoint.Storage = new Storage { Technology = "smb", UriSchema = "nas", Host = "nas" };
+
+        var reports = await _runAsync(agent, job);
+
+        _shouldHaveFailedUntilLater(agent, reports);
+    }
+
+
+    /// <summary>
+    /// The connection to the server handles one event after the other, those of the git worker
+    /// and of new logins too. None of them may wait for a drive.
+    /// </summary>
+    [SkippableFact]
+    public async Task ADriveThatDoesNotAnswer_DoesNotHoldUpTheEventsOfTheServer()
+    {
+        Skip.If(OperatingSystem.IsWindows(), "Windows has no fstab");
+        await using var hub = await TestHub.StartAsync();
+        using var agent = await AgentHostFactory.CreateAsync(new AgentHostOptions { HubConnectionFactory = hub });
+        var fstab = Path.Combine(_root, "fstab");
+        using (var mkfifo = Process.Start("mkfifo", fstab))
+        {
+            await mkfifo.WaitForExitAsync();
+        }
+
+        agent.Service._localFolders._fstab = fstab;
+        agent.Service._localFolders._timeLimit = TimeSpan.FromSeconds(10);
+        var isEventHandled = new TaskCompletionSource();
+        agent.HannibalConnection.On("AnythingElse", () => isEventHandled.TrySetResult());
+        await agent.StartAgentAsync();
+        await agent.WaitForHubStateAsync(HubConnectionState.Connected);
+        var isAskedFor = new TaskCompletionSource();
+        agent.Hannibal.AcquireNextJobAsync(
+                Arg.Is<AcquireParams>(p => p.Capabilities.StartsWith("rclone")), Arg.Any<CancellationToken>())
+            .Returns(_ => isAskedFor.TrySetResult() ? _job(1, Rule.RuleOperation.Copy) : null!);
+
+        await hub.SendAsync("NewJobAvailable");
+        await isAskedFor.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        await hub.SendAsync("AnythingElse");
+
+        await isEventHandled.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await File.WriteAllTextAsync(fstab, "");
+    }
+
+    /// <summary>A server that has nothing but a hub.</summary>
+    private sealed class TestHub(WebApplication app) : HubConnectionFactory, IAsyncDisposable
+    {
+        private sealed class EmptyHub : Hub;
+
+        public static async Task<TestHub> StartAsync()
+        {
+            var builder = WebApplication.CreateSlimBuilder();
+            builder.WebHost.UseUrls("http://127.0.0.1:0");
+            builder.Logging.ClearProviders();
+            builder.Services.AddSignalR();
+            var app = builder.Build();
+            app.MapHub<EmptyHub>("/hub");
+            await app.StartAsync();
+            return new TestHub(app);
+        }
+
+        public override HubConnection CreateConnection(string hubUrl, Func<Task<string?>> accessTokenProvider)
+            => new HubConnectionBuilder().WithUrl(app.Urls.First() + "/hub").Build();
+
+        public Task SendAsync(string name)
+            => app.Services.GetRequiredService<IHubContext<EmptyHub>>().Clients.All.SendAsync(name);
+
+        public ValueTask DisposeAsync() => app.DisposeAsync();
     }
 
 

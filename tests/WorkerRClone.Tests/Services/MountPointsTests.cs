@@ -53,6 +53,7 @@ public class MountPointsTests
     [InlineData("/export", true, "/export/files")]
     [InlineData("/mnt", false, "")]
     [InlineData("/", false, "")]
+    [InlineData("/", true, "/mnt/data,/mnt/usb,/mnt/my disk,/export/files,/mnt/nas")]
     // Nobody needs a CD for a backup.
     [InlineData("/media", true, "")]
     public void FindMissing_OnlyNamesTheDrivesThatTheFolderNeeds(string folder, bool isSource, string expected)
@@ -86,26 +87,58 @@ public class MountPointsTests
     [Fact]
     public void FindMissing_FollowsTheLinksOfFstab()
     {
-        string Resolve(string path) => path.Replace("/mnt/data", "/data");
+        string? ReadLink(string path) => path == "/mnt/data" ? "/data" : null;
         const string Mounted = "\n60 35 8:17 / /data rw - ext4 /dev/sdb1 rw";
 
-        MountPoints.FindMissing(Fstab, Root, "/data/x", true, Resolve).Should().Equal("/data");
-        MountPoints.FindMissing(Fstab, Root + Mounted, "/data/x", true, Resolve).Should().BeEmpty();
+        foreach (var folder in new[] { "/data/x", "/mnt/data/x" })
+        {
+            MountPoints.FindMissing(Fstab, Root, folder, true, ReadLink).Should().Equal("/data");
+            MountPoints.FindMissing(Fstab, Root + Mounted, folder, true, ReadLink).Should().BeEmpty();
+        }
     }
 
 
-    /// <summary>To look at a network drive that does not answer would block us, also for other folders.</summary>
+    /// <summary>A container or a chroot may show its root under another name, or not at all.</summary>
     [Fact]
-    public void FindMissing_DoesNotTouchWhatIsMounted()
-    {
-        var touched = new List<string>();
-        MountPoints.FindMissing(Fstab, Root + "\n61 35 0:46 / /mnt/nas rw - nfs4 nas:/share rw", "/home/me", true,
-            path => { touched.Add(path); return path; });
+    public void FindMissing_NeverMissesTheRoot()
+        => _findMissing("", "/home/me", true).Should().BeEmpty();
 
-        touched.Should().Contain("/mnt/data").And.NotContain("/mnt/nas").And.NotContain("/");
+
+    /// <summary>
+    /// To look into a network drive that does not answer would block us. Here one has another
+    /// drive inside it, which is not mounted. Only a job that needs it may look.
+    /// </summary>
+    [Theory]
+    [InlineData("nfs4", "/home/me", true, false)]
+    [InlineData("autofs", "/home/me", true, false)]
+    [InlineData("nfs4", "/mnt", false, false)]
+    [InlineData("nfs4", "/mnt/nas/inside/x", false, true)]
+    [InlineData("nfs4", "/mnt", true, true)]
+    public void FindMissing_OnlyEntersTheMountsThatTheFolderNeeds(
+        string type, string folder, bool isSource, bool isNeeded)
+    {
+        const string Inside = "\nUUID=8 /mnt/nas/inside ext4 defaults 0 2";
+        var touched = new List<string>();
+        var missing = MountPoints.FindMissing(
+            Fstab + Inside, Root + $"\n61 35 0:46 / /mnt/nas rw - {type} nas:/share rw", folder, isSource,
+            path =>
+            {
+                touched.Add(path);
+                return null;
+            });
+
+        missing.Contains("/mnt/nas/inside").Should().Be(isNeeded);
+        touched.Any(path => path.StartsWith("/mnt/nas/")).Should().Be(isNeeded);
+        touched.Should().NotContain("/mnt/nas", "a mount point is no link");
     }
+
+
+    [Fact]
+    public void Resolve_ALinkToItself_DoesNotTakeForever()
+        => MountPoints._resolve("/loop/x", new HashSet<string>(), _ => true, path => path == "/loop" ? "/loop" : null)
+            .Should().Be("/loop/x");
 
 
     private static List<string> _findMissing(string mountinfo, string folder, bool isSource)
-        => MountPoints.FindMissing(Fstab, mountinfo, folder, isSource, path => path);
+        => MountPoints.FindMissing(Fstab, mountinfo, folder, isSource, _ => null);
 }

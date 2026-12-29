@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using FluentAssertions;
 using Hannibal.Models;
+using Microsoft.Extensions.Logging.Abstractions;
 using WorkerRClone.Services;
 using Xunit;
 
@@ -17,7 +18,7 @@ public sealed class LocalFoldersTests : IDisposable
 
     public LocalFoldersTests()
     {
-        _folders = new LocalFolders
+        _folders = new LocalFolders(NullLogger.Instance)
         {
             _fstab = Path.Combine(_root, "fstab"), _mountinfo = Path.Combine(_root, "mountinfo")
         };
@@ -73,20 +74,72 @@ public sealed class LocalFoldersTests : IDisposable
         File.CreateSymbolicLink(Path.Combine(_root, "first"), Path.Combine(_root, "second"));
         File.CreateSymbolicLink(Path.Combine(_root, "second"), "./x/../drive/photos");
 
-        LocalFolders._resolve(Path.Combine(_root, "first", "2026")).Should().Be(drive + "/photos/2026");
         var check = () => _checkAsync("", Path.Combine(_root, "first", "2026"), true);
         await check.Should().ThrowAsync<FolderNotReadyException>().WithMessage($"*nothing is mounted at {drive}*");
     }
 
 
+    /// <summary>What the kernel does is done here by the test: a drive comes when its folder is opened.</summary>
     [SkippableFact]
-    public void ALinkToItself_DoesNotTakeForever()
+    public async Task AnAutomount_GetsTheChanceToMount()
     {
-        Skip.If(OperatingSystem.IsWindows(), "needs a right on Windows");
-        var link = Path.Combine(_root, "loop");
-        File.CreateSymbolicLink(link, link);
+        Skip.If(OperatingSystem.IsWindows(), "Windows has no fstab");
+        var drive = Directory.CreateDirectory(Path.Combine(_root, "drive")).FullName;
+        File.WriteAllText(_folders._fstab, $"nas:/x {drive} nfs x-systemd.automount 0 0\n");
+        File.AppendAllText(_folders._mountinfo, $"50 35 0:45 / {drive} rw - autofs systemd-1 rw\n");
+        var opened = new List<string>();
+        _folders._open = opened.Add;
+        var check = () => _checkAsync("", drive + "/backup", false);
+        await check.Should().ThrowAsync<FolderNotReadyException>("nothing came");
 
-        LocalFolders._resolve(link).Should().Be(link);
+        _folders._open = _ => File.AppendAllText(_folders._mountinfo, $"61 50 0:46 / {drive} rw - nfs4 nas:/x rw\n");
+        await check.Should().NotThrowAsync();
+        opened.Should().Equal(drive);
+    }
+
+
+    /// <summary>An agent is no root, and some systems keep fstab from everybody else.</summary>
+    [SkippableTheory]
+    [InlineData("fstab")]
+    [InlineData("mountinfo")]
+    public async Task AFileThatCannotBeRead_OnlyEndsTheSearchForDrives(string name)
+    {
+        Skip.If(OperatingSystem.IsWindows(), "Windows has no fstab");
+        File.WriteAllText(_folders._fstab, "");
+        var path = Path.Combine(_root, name);
+        File.SetUnixFileMode(path, UnixFileMode.None);
+        Skip.If(_canRead(path), "root can read everything");
+
+        await _checkAsync(_root, "x", true);
+        var check = () => _checkAsync(Path.Combine(_root, "usb"), "x", true);
+        await check.Should().ThrowAsync<FolderNotReadyException>().WithMessage("*usb' does not exist*");
+    }
+
+    private static bool _canRead(string path)
+    {
+        try
+        {
+            File.ReadAllText(path);
+            return true;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+
+    /// <summary>Any other exception would bring the job back at once, again and again.</summary>
+    [SkippableFact]
+    public async Task WhateverGoesWrong_TheRuleTriesAgainLater()
+    {
+        Skip.If(OperatingSystem.IsWindows(), "Windows has no fstab");
+        var drive = Directory.CreateDirectory(Path.Combine(_root, "drive")).FullName;
+        File.WriteAllText(_folders._fstab, $"UUID=1 {drive} ext4 defaults 0 2\n");
+        _folders._open = _ => throw new NotSupportedException("something unexpected");
+
+        var check = () => _checkAsync("", drive, true);
+        await check.Should().ThrowAsync<FolderNotReadyException>().WithMessage("*something unexpected*");
     }
 
 

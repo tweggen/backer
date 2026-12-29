@@ -38,9 +38,23 @@ public class RCloneJobEndTests
     }
 
 
+    /// <summary>Somebody presses "Stop" in the moment in which rclone starts the transfer.</summary>
+    [Fact]
+    public async Task Stop_WhileTheTransferStarts_EndsItAsWell()
+    {
+        using var world = await World.CreateAsync();
+        world.Agent.Stub.OnTransfer = () => world.Agent.Service.StopJobsAsync(CancellationToken.None).Wait();
+        await world.Agent.StartAgentAsync();
+        world.GiveJob();
+
+        await world.WaitAsync(() => world.Log.Contains("DoneFailure"), "the job was kept");
+        world.Log.Should().Equal("stopped", "DoneFailure");
+    }
+
+
     /// <summary>The server gives us a job in the moment in which somebody presses "Stop".</summary>
     [Fact]
-    public async Task Stop_WhileAJobIsBeingStarted_EndsItAsWell()
+    public async Task Stop_BeforeTheTransferStarts_KeepsItFromStarting()
     {
         using var world = await World.CreateAsync();
         await world.Agent.StartAgentAsync();
@@ -50,7 +64,9 @@ public class RCloneJobEndTests
         world.GiveJob();
 
         await world.WaitAsync(() => world.Log.Contains("DoneFailure"), "the job was kept");
-        world.Log.Should().Equal("stopped", "DoneFailure");
+        world.Log.Should().Equal("DoneFailure");
+        world.LastReport!.Terminal.Should().BeFalse("it was interrupted");
+        world.Agent.Stub.RequestsFor("/sync/copy").Should().BeEmpty();
     }
 
 

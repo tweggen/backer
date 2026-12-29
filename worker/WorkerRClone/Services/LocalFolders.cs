@@ -1,4 +1,5 @@
 using Hannibal.Models;
+using Microsoft.Extensions.Logging;
 
 namespace WorkerRClone.Services;
 
@@ -6,7 +7,7 @@ namespace WorkerRClone.Services;
  * Looks at the local folders of a job before rclone does. rclone creates a destination
  * that is missing and takes an empty source for one whose files were all deleted.
  */
-internal class LocalFolders
+internal class LocalFolders(ILogger logger)
 {
     // Tests have their own ones.
     internal string _fstab = "/etc/fstab";
@@ -15,9 +16,14 @@ internal class LocalFolders
     // A disk may have to spin up. The server waits longer than that for a report.
     internal TimeSpan _timeLimit = TimeSpan.FromSeconds(30);
 
+    internal Action<string> _open = _openFolder;
+
     /**
      * The last look at each folder. A network drive that does not answer blocks its thread, maybe
      * for days, so there is never a second one for the same folder.
+     *
+     * The base path is part of the key, because "/a" with "b/c" and "/a/b" with "c" are the same
+     * folder, but not the same question.
      */
     internal readonly Dictionary<(string, string, bool), Task<string?>> _looks = new();
 
@@ -51,6 +57,11 @@ internal class LocalFolders
         {
             problem = $"it did not answer within {_timeLimit.TotalSeconds:0} seconds";
         }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            // Whatever it is, the next look will not go better if it comes at once.
+            problem = e.Message;
+        }
 
         if (problem != null)
         {
@@ -63,13 +74,12 @@ internal class LocalFolders
     {
         if (OperatingSystem.IsLinux() && File.Exists(_fstab))
         {
-            var resolved = _resolve(folder);
-            var missing = _findMissing(resolved, isSource);
+            var missing = _findMissing(folder, isSource);
             if (missing.Count > 0)
             {
                 // An automount only mounts when somebody opens the folder.
                 missing.ForEach(_open);
-                missing = _findMissing(resolved, isSource);
+                missing = _findMissing(folder, isSource);
             }
 
             if (missing.Count > 0)
@@ -84,10 +94,26 @@ internal class LocalFolders
     }
 
     private List<string> _findMissing(string folder, bool isSource)
-        => MountPoints.FindMissing(
-            File.ReadAllText(_fstab), File.ReadAllText(_mountinfo), folder, isSource, _resolve);
+    {
+        string fstab, mountinfo;
+        try
+        {
+            fstab = File.ReadAllText(_fstab);
+            mountinfo = File.ReadAllText(_mountinfo);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // Some systems keep fstab from everybody but root. That must not end all backups.
+            logger.LogWarning("Unable to find out whether the drive of '{folder}' is mounted: {message}",
+                folder, e.Message);
+            return [];
+        }
 
-    private static void _open(string folder)
+        return MountPoints.FindMissing(
+            fstab, mountinfo, folder, isSource, path => new FileInfo(path).LinkTarget);
+    }
+
+    private static void _openFolder(string folder)
     {
         try
         {
@@ -98,43 +124,5 @@ internal class LocalFolders
         {
             // Whether something is mounted now is what counts.
         }
-    }
-
-    /// <summary>Follows all symbolic links, also if they lead to something that does not exist.</summary>
-    internal static string _resolve(string path)
-    {
-        var resolved = "/";
-        var segments = new Stack<string>(path.Split('/').Reverse());
-        for (int nLinks = 0; segments.TryPop(out var segment);)
-        {
-            if (segment is "" or ".")
-            {
-                continue;
-            }
-
-            if (segment == "..")
-            {
-                resolved = Path.GetDirectoryName(resolved) ?? "/";
-                continue;
-            }
-
-            var next = Path.Combine(resolved, segment);
-            // As many as Linux follows.
-            if (nLinks < 40 && new FileInfo(next).LinkTarget is { } target)
-            {
-                nLinks++;
-                resolved = target.StartsWith('/') ? "/" : resolved;
-                foreach (var part in target.Split('/').Reverse())
-                {
-                    segments.Push(part);
-                }
-            }
-            else
-            {
-                resolved = next;
-            }
-        }
-
-        return resolved;
     }
 }
