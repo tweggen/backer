@@ -312,7 +312,7 @@ public class RCloneJobEndTests
                 Path = "Documents", Storage = new Storage
                 {
                     Technology = "local", UriSchema = "mypc",
-                    Host = OperatingSystem.IsWindows() ? "C:/srv/data" : "/srv/data"
+                    Host = Path.GetTempPath()
                 }
             };
             return new Job

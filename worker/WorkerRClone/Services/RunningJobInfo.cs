@@ -5,7 +5,14 @@ namespace WorkerRClone.Services;
 public class RunningJobInfo
 {
     public required Job Job { get; init; }
-    public int RCloneJobId { get; init; }
+    public int RCloneJobId { get; set; }
+
+    /**
+     * rclone is still listing the source, see RCloneService._hasFileAsync. That it has
+     * finished does not mean that the job has.
+     */
+    public bool IsListing { get; set; }
+
     public DateTime StartedAt { get; init; } = DateTime.UtcNow;
 
     /**

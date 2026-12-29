@@ -55,7 +55,7 @@ public class LocalStorageBasePathTests
             Path = path, Storage = new Storage
             {
                 Technology = "local", UriSchema = "mypc",
-                Host = OperatingSystem.IsWindows() ? "C:/srv/data" : "/srv/data"
+                Host = Path.GetTempPath()
             }
         };
         agent.Hannibal.AcquireNextJobAsync(

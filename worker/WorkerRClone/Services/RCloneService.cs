@@ -58,6 +58,8 @@ public class RCloneService : BackgroundService
     internal TimeSpan _maxSilence = JobReporting.AgentGivesUpAfter;
     internal TimeSpan _checkInterval = TimeSpan.FromSeconds(5);
 
+    internal readonly LocalFolders _localFolders = new();
+
     private readonly SilenceWatch _silenceWatch = new();
 
     // How long to wait until rclone has really ended a transfer.
@@ -360,7 +362,7 @@ public class RCloneService : BackgroundService
         {
             try
             {
-                if (runningJobInfo.FinalStatus == null)
+                if (runningJobInfo is { FinalStatus: null, IsListing: false })
                 {
                     var jobStatus = await rcloneClient.GetJobStatusAsync(runningJobInfo.RCloneJobId, cancellationToken);
                     if (jobStatus.finished)
@@ -907,9 +909,88 @@ public class RCloneService : BackgroundService
     }
     
     
-    private async Task<AsyncResult> _startJobAsync(JobState js, CancellationToken cancellationToken)
+    /// <summary>
+    /// From now on the job is the one with this id in rclone: it is reported to the server
+    /// and ended with all others. False if it was ended since its last id.
+    /// </summary>
+    private bool _track(RunningJobInfo job, int rcloneJobId, bool isListing)
+    {
+        lock (_lo)
+        {
+            if (job.RCloneJobId != 0)
+            {
+                if (!_isKnown(job))
+                {
+                    return false;
+                }
+
+                _runningJobs.Remove(job.RCloneJobId);
+            }
+
+            job.RCloneJobId = rcloneJobId;
+            job.IsListing = isListing;
+            _runningJobs[rcloneJobId] = job;
+            return true;
+        }
+    }
+
+
+    /// <summary>
+    /// Whether a transfer would find any file in the source. If not, a Sync deletes everything at
+    /// the destination and succeeds, also if there are folders. Null if the job was ended meanwhile.
+    ///
+    /// Folder by folder up to the first file, because a cloud can take very long to list everything.
+    /// </summary>
+    private async Task<bool?> _hasFileAsync(
+        JobState js, RunningJobInfo runningJob, CancellationToken cancellationToken)
+    {
+        var folders = new Stack<string>([""]);
+        while (folders.TryPop(out var folder))
+        {
+            var listing = await js.RCloneClient.ListAsync(js.SourceEndpointState!.Uri, folder, cancellationToken);
+            if (!_track(runningJob, listing.jobid, isListing: true))
+            {
+                await js.RCloneClient.StopJobAsync(listing.jobid, cancellationToken);
+                return null;
+            }
+
+            JobStatusResult status;
+            while (!(status = await js.RCloneClient.GetJobStatusAsync(listing.jobid, cancellationToken)).finished)
+            {
+                await Task.Delay(100, cancellationToken);
+            }
+
+            lock (_lo)
+            {
+                if (!_isKnown(runningJob))
+                {
+                    return null;
+                }
+            }
+
+            if (!status.success)
+            {
+                throw new FolderNotReadyException(
+                    $"The source '{js.SourceEndpointState.Uri}' cannot be read: {status.error}.");
+            }
+
+            var items = status.output?.list ?? [];
+            if (items.Any(i => !i.IsDir))
+            {
+                return true;
+            }
+
+            items.ForEach(i => folders.Push(i.Path));
+        }
+
+        return false;
+    }
+
+
+    private async Task _startJobAsync(JobState js, CancellationToken cancellationToken)
     {
         Job job = js.Job;
+        RunningJobInfo? runningJob = null;
         
         try
         {
@@ -921,6 +1002,34 @@ public class RCloneService : BackgroundService
             _logger.LogInformation($"sourceUri is {js.SourceEndpointState.Uri}");
             _logger.LogInformation($"destinationUri is {js.DestinationEndpointState.Uri}");
             
+            if (job.Operation != Rule.RuleOperation.Nop)
+            {
+                await _localFolders.CheckAsync(job.SourceEndpoint, true, cancellationToken);
+                await _localFolders.CheckAsync(job.DestinationEndpoint, false, cancellationToken);
+            }
+
+            runningJob = new RunningJobInfo
+            {
+                Job = job,
+                LastAcceptedAt = js.AcquiredAt,
+                SourceIsOAuth2 = await _isOAuth2StorageAsync(job.SourceEndpoint.Storage),
+                DestinationIsOAuth2 = await _isOAuth2StorageAsync(job.DestinationEndpoint.Storage)
+            };
+
+            if (job.Operation == Rule.RuleOperation.Sync)
+            {
+                switch (await _hasFileAsync(js, runningJob, cancellationToken))
+                {
+                    case null:
+                        return;
+                    case false:
+                        throw new FolderNotReadyException(
+                            $"There is no file in the source '{js.SourceEndpointState.Uri}'. The Sync would delete everything in "
+                            + $"'{js.DestinationEndpointState.Uri}'. Is a drive not mounted? If the source is empty on purpose, "
+                            + "please empty the destination yourself.");
+                }
+            }
+
             AsyncResult? asyncResult;
             switch (job.Operation /* Rule.RuleOperation.Nop */)
             {
@@ -942,20 +1051,11 @@ public class RCloneService : BackgroundService
                     break;
 
             }
-            // Check if endpoints use OAuth2
-            bool sourceIsOAuth2 = await _isOAuth2StorageAsync(job.SourceEndpoint.Storage);
-            bool destIsOAuth2 = await _isOAuth2StorageAsync(job.DestinationEndpoint.Storage);
 
-            lock (_lo)
+            if (!_track(runningJob, asyncResult.jobid, isListing: false))
             {
-                _runningJobs[asyncResult.jobid] = new RunningJobInfo
-                {
-                    Job = job,
-                    RCloneJobId = asyncResult.jobid,
-                    LastAcceptedAt = js.AcquiredAt,
-                    SourceIsOAuth2 = sourceIsOAuth2,
-                    DestinationIsOAuth2 = destIsOAuth2
-                };
+                await js.RCloneClient.StopJobAsync(asyncResult.jobid, cancellationToken);
+                return;
             }
 
             if (_state.State != RCloneServiceState.ServiceState.Running)
@@ -964,12 +1064,25 @@ public class RCloneService : BackgroundService
                 await _endJobsAsync(j => j.Job == job, Job.JobState.DoneFailure, cancellationToken);
             }
 
-            return asyncResult;
+            _logger.LogInformation($"Started executing job {job.Id}");
         }
-        catch (Exception e)
+        catch (Exception)
         {
-            _logger.LogError($"Exception while sync: {e}");
-            throw e;
+            lock (_lo)
+            {
+                if (runningJob is { RCloneJobId: not 0 })
+                {
+                    if (!_isKnown(runningJob))
+                    {
+                        // Whoever ended it has reported it, and it may be on its way to us again.
+                        return;
+                    }
+
+                    _runningJobs.Remove(runningJob.RCloneJobId);
+                }
+            }
+
+            throw;
         }
     }
 
@@ -1069,8 +1182,7 @@ public class RCloneService : BackgroundService
                 /*
                  * Execute the job.
                  */
-                var asyncResult = await _startJobAsync(jobState, cancellationToken);
-                _logger.LogInformation($"Started executing job {job.Id}");
+                await _startJobAsync(jobState, cancellationToken);
                 
                 /*
                  * Job is running, we will poll the result-
@@ -1078,7 +1190,15 @@ public class RCloneService : BackgroundService
             }
             catch (Exception e)
             {
-                _logger.LogError($"Exception executing job: {e}");
+                if (e is FolderNotReadyException)
+                {
+                    _logger.LogWarning(
+                        "Job {jobId} is not started, the rule tries again later. {message}", job.Id, e.Message);
+                }
+                else
+                {
+                    _logger.LogError($"Exception executing job: {e}");
+                }
 
                 /*
                  * Report back the error.
@@ -1088,7 +1208,7 @@ public class RCloneService : BackgroundService
                 var reportRes = await hannibalService.ReportJobAsync(new()
                     {
                         JobId = job.Id, State = Job.JobState.DoneFailure, Owner = _ownerId,
-                        Terminal = e is UnusableStorageException
+                        Terminal = e is UnusableStorageException or FolderNotReadyException
                     },
                     cancellationToken);
             }

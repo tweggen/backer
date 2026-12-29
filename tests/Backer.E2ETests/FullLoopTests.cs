@@ -172,13 +172,23 @@ public class FullLoopTests
     {
         await using var harness = await ArrangeAsync();
 
-        await CreateCopyRuleAsync(
-            harness, "Fotos 2024/Äpfel", "Backups/Daily", "/srv/Büro Daten/", "/mnt/backup");
+        // The agent only uses base paths that exist.
+        var root = Directory.CreateTempSubdirectory("backer-e2e-");
+        try
+        {
+            var source = root.CreateSubdirectory("Büro Daten").FullName.Replace('\\', '/');
+            var destination = root.CreateSubdirectory("backup").FullName.Replace('\\', '/');
+            await CreateCopyRuleAsync(harness, "Fotos 2024/Äpfel", "Backups/Daily", source + "/", destination);
 
-        var copy = await harness.Stub.WaitForRequestAsync("/sync/copy", timeout: TimeSpan.FromSeconds(60));
+            var copy = await harness.Stub.WaitForRequestAsync("/sync/copy", timeout: TimeSpan.FromSeconds(60));
 
-        copy.GetString("srcFs").Should().Be("e2esource:/srv/Büro Daten/Fotos 2024/Äpfel");
-        copy.GetString("dstFs").Should().Be("e2edest:/mnt/backup/Backups/Daily");
+            copy.GetString("srcFs").Should().Be($"e2esource:{source}/Fotos 2024/Äpfel");
+            copy.GetString("dstFs").Should().Be($"e2edest:{destination}/Backups/Daily");
+        }
+        finally
+        {
+            root.Delete(true);
+        }
     }
 
     /// <summary>

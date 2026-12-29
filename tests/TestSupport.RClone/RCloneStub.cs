@@ -121,6 +121,15 @@ public sealed class RCloneStub : IAsyncDisposable
     /// <summary>The <c>core/stats</c> payload returned to every caller.</summary>
     public StubStats Stats { get; } = new();
 
+    /// <summary>
+    /// What <c>operations/list</c> finds: the names in each folder, by its path below the source.
+    /// Names that end with a slash are folders. A path that is not here does not exist.
+    /// </summary>
+    public Dictionary<string, string[]> Folders { get; } = new() { [""] = ["a-file"] };
+
+    /// <summary>When true, a listing never finishes until it is stopped.</summary>
+    public bool ListingsHang { get; set; }
+
     /// <summary>True once <c>core/quit</c> has been called.</summary>
     public bool QuitRequested
     {
@@ -289,6 +298,7 @@ public sealed class RCloneStub : IAsyncDisposable
 
         Map(app, "/sync/copy", request => StartJob("sync/copy", request));
         Map(app, "/sync/sync", request => StartJob("sync/sync", request));
+        Map(app, "/operations/list", StartListing);
         Map(app, "/rc/noop", request => StartJob("rc/noop", request));
 
         Map(app, "/job/status", request =>
@@ -360,6 +370,36 @@ public sealed class RCloneStub : IAsyncDisposable
         {
             var id = ++_nextJobId;
             _jobs[id] = new StubJob(id, Script.TakeNext());
+
+            return new JsonObject { ["jobid"] = id };
+        }
+    }
+
+    /// <summary>Not scripted by <see cref="Script"/>, which is for the transfers.</summary>
+    private JsonObject StartListing(RecordedRequest request)
+    {
+        var folder = request.GetString("remote") ?? throw new StubRequestException("operations/list: 'remote' is required");
+        lock (_lock)
+        {
+            var id = ++_nextJobId;
+            var names = Folders.GetValueOrDefault(folder);
+            _jobs[id] = new StubJob(id, new StubJobBehaviour
+            {
+                NeverFinish = ListingsHang,
+                Error = names == null ? "error in ListJSON: directory not found" : null
+            })
+            {
+                Output = new JsonObject
+                {
+                    ["list"] = new JsonArray((names ?? []).Select(name => (JsonNode)new JsonObject
+                    {
+                        ["Path"] = (folder == "" ? "" : folder + "/") + name.TrimEnd('/'),
+                        ["Name"] = name.TrimEnd('/'),
+                        ["Size"] = -1,
+                        ["IsDir"] = name.EndsWith('/')
+                    }).ToArray())
+                }
+            };
 
             return new JsonObject { ["jobid"] = id };
         }
@@ -497,6 +537,8 @@ public sealed class RCloneStub : IAsyncDisposable
 
         public bool Finished { get; private set; }
 
+        public JsonObject? Output { get; init; }
+
         public StubStats? Stats => _behaviour.Stats;
 
         public bool StatsFail => _behaviour.StatsFail;
@@ -547,7 +589,8 @@ public sealed class RCloneStub : IAsyncDisposable
                 ["duration"] = (DateTimeOffset.UtcNow - _startedAt).TotalSeconds,
                 ["startTime"] = _startedAt.ToString("o"),
                 ["endTime"] = Finished ? DateTimeOffset.UtcNow.ToString("o") : string.Empty,
-                ["group"] = $"job/{Id}"
+                ["group"] = $"job/{Id}",
+                ["output"] = Finished && !failed ? Output?.DeepClone() : null
             };
         }
     }
