@@ -113,6 +113,7 @@ public class MountPointsTests
     [InlineData("autofs", "/home/me", true, false)]
     [InlineData("nfs4", "/mnt", false, false)]
     [InlineData("nfs4", "/mnt/nas/inside/x", false, true)]
+    [InlineData("nfs4", "/link/inside/x", false, true)]
     [InlineData("nfs4", "/mnt", true, true)]
     public void FindMissing_OnlyEntersTheMountsThatTheFolderNeeds(
         string type, string folder, bool isSource, bool isNeeded)
@@ -124,12 +125,51 @@ public class MountPointsTests
             path =>
             {
                 touched.Add(path);
-                return null;
+                return path == "/link" ? "/mnt/nas" : null;
             });
 
         missing.Contains("/mnt/nas/inside").Should().Be(isNeeded);
         touched.Any(path => path.StartsWith("/mnt/nas/")).Should().Be(isNeeded);
         touched.Should().NotContain("/mnt/nas", "a mount point is no link");
+    }
+
+
+    /// <summary>
+    /// /home is a drive of its own, and a link in it leads out of it to where the drive of fstab
+    /// belongs. If /home can hang, only a job that names the mount point like fstab may look into it.
+    /// </summary>
+    [Theory]
+    [InlineData("ext4", "/home/me/media/usb/backup", false, true)]
+    [InlineData("ext4", "/mnt/media/usb/backup", false, true)]
+    [InlineData("ext4", "/mnt/media/usb", true, true)]
+    [InlineData("fuseblk", "/mnt/media/usb", true, true)]
+    [InlineData("autofs,ext4", "/mnt/media/usb", true, true)]
+    [InlineData("nfs4", "/home/me/media/usb/backup", false, true)]
+    [InlineData("nfs4", "/home/me/media/usb", true, true)]
+    [InlineData("nfs4", "/home/me/media", true, true)]
+    [InlineData("autofs,nfs4", "/home/me/media/usb/backup", false, true)]
+    [InlineData("nfs", "/mnt/media/usb/backup", false, false)]
+    [InlineData("nfs4", "/mnt/media/usb/backup", false, false)]
+    [InlineData("autofs,nfs4", "/mnt/media/usb/backup", false, false)]
+    [InlineData("autofs", "/mnt/media/usb/backup", false, false)]
+    [InlineData("cifs", "/mnt/media/usb/backup", false, false)]
+    [InlineData("fuse.sshfs", "/mnt/media/usb/backup", false, false)]
+    public void FindMissing_FollowsALinkOutOfAnotherDrive(
+        string typesOfHome, string folder, bool isSource, bool isFound)
+    {
+        var mountinfo = Root + string.Concat(typesOfHome.Split(',').Select(
+            type => $"\n61 35 0:46 / /home rw - {type} something rw"));
+        var touched = new List<string>();
+
+        var missing = MountPoints.FindMissing(
+            "UUID=8 /home/me/media/usb ext4 noauto 0 2", mountinfo, folder, isSource, path =>
+            {
+                touched.Add(path);
+                return path == "/home/me/media" ? "/mnt/media" : null;
+            });
+
+        missing.Should().Equal(isFound ? ["/mnt/media/usb"] : []);
+        touched.Any(path => path.StartsWith("/home/")).Should().Be(isFound);
     }
 
 

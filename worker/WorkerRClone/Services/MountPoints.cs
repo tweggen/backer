@@ -10,6 +10,13 @@ internal static class MountPoints
 {
     private static readonly Regex _escapedPattern = new(@"\\([0-7]{3})", RegexOptions.Compiled);
 
+    // Whoever looks into one of these may wait for another computer, or for a program.
+    private static readonly HashSet<string> _typesThatCanHang =
+    [
+        "9p", "afs", "autofs", "beegfs", "ceph", "cifs", "coda", "fuse", "gfs2", "glusterfs", "lustre",
+        "ncpfs", "nfs", "nfs4", "ocfs2", "orangefs", "smb3", "smbfs", "virtiofs"
+    ];
+
     /**
      * The mount points of fstab that are not mounted and that a job with this folder needs:
      * those that it is in, and for a source also those below it, as their files are missing.
@@ -21,16 +28,22 @@ internal static class MountPoints
         string fstab, string mountinfo, string folder, bool isSource, Func<string, string?> readLink)
     {
         var entries = _entries(mountinfo);
-        var all = entries.Select(e => e.Point).ToHashSet();
+        // The last one is on top.
+        var types = entries.GroupBy(e => e.Point).ToDictionary(g => g.Key, g => g.Last().Type);
         // "autofs" only waits for somebody who opens the folder. Then a second entry comes.
         var mounted = entries.Where(e => e.Type != "autofs").Select(e => e.Point).ToHashSet();
 
-        folder = _resolve(folder, all, _ => true, readLink)!;
-        bool isNeeded(string point) => _isInOrBelow(folder, point) || isSource && _isInOrBelow(point, folder);
+        var folderAsWritten = folder;
+        folder = _resolve(folder, types.Keys, _ => true, readLink)!;
+        bool isNeeded(string point) => _isNeeded(point, folder, isSource);
 
         return _inFstab(fstab)
             .Where(point => !mounted.Contains(point))
-            .Select(point => _resolve(point, all, isNeeded, readLink))
+            .Select(point => _resolve(
+                point, types.Keys,
+                // A link in one drive may lead to another. A job that names the point needs all on the way.
+                mount => !_canHang(types[mount]) || isNeeded(mount) || _isNeeded(point, folderAsWritten, isSource),
+                readLink))
             .OfType<string>()
             .Where(point => !mounted.Contains(point) && isNeeded(point))
             .Distinct().ToList();
@@ -43,7 +56,7 @@ internal static class MountPoints
      * does not answer is blocked, so a job must not do that for a drive that it does not need.
      */
     internal static string? _resolve(
-        string path, IReadOnlySet<string> mountPoints, Func<string, bool> mayEnter, Func<string, string?> readLink)
+        string path, ICollection<string> mountPoints, Func<string, bool> mayEnter, Func<string, string?> readLink)
     {
         var resolved = "/";
         var segments = new Stack<string>(path.Split('/').Reverse());
@@ -106,6 +119,13 @@ internal static class MountPoints
             .Where(fields => fields.Length > 6)
             .Select(fields => (_unescape(fields[4]), fields[Array.IndexOf(fields, "-", 6) + 1]))
             .ToList();
+
+    private static bool _isNeeded(string point, string folder, bool isSource)
+        => _isInOrBelow(folder, point) || isSource && _isInOrBelow(point, folder);
+
+    // Such as "fuse.sshfs". "fuseblk" is a local disk, for instance with NTFS.
+    private static bool _canHang(string type)
+        => _typesThatCanHang.Contains(type) || type.StartsWith("fuse.", StringComparison.Ordinal);
 
     private static bool _isInOrBelow(string path, string folder)
         => path == folder || path.StartsWith(folder.TrimEnd('/') + "/", StringComparison.Ordinal);
