@@ -52,6 +52,7 @@ public interface IHannibalServiceClient
     public Task<CreateStorageResult> CreateStorageAsync(Storage storage, CancellationToken cancellationToken);
     public Task<Storage> GetStorageAsync(int id, CancellationToken cancellationToken);
     public Task<IEnumerable<Storage>> GetStoragesAsync(CancellationToken cancellationToken);
+    public Task<IEnumerable<Computer>> GetComputersAsync(CancellationToken cancellationToken);
     public Task<Storage> UpdateStorageAsync(int id, Storage storage, CancellationToken cancellationToken);
     public Task DeleteStorageAsync(int id, CancellationToken cancellationToken);
     #endregion

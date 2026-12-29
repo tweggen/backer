@@ -33,4 +33,14 @@ public class RuleStateDto
      * did not come to its end. It waits without a time limit.
      */
     public bool IsHeldBack { get; set; }
+
+    /**
+     * The names of its storages of which somebody has to choose the computer first.
+     */
+    public List<string> StoragesWithoutComputer { get; set; } = new();
+
+    /**
+     * Source and destination are folders of different computers, so no agent can do it.
+     */
+    public bool IsBetweenComputers { get; set; }
 }

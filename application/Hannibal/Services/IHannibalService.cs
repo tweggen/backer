@@ -83,6 +83,12 @@ public interface IHannibalService
 
     public Task<IEnumerable<Storage>> GetStoragesAsync(
         CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The computers on which an agent of the user has asked for a job.
+    /// </summary>
+    public Task<IEnumerable<Computer>> GetComputersAsync(
+        CancellationToken cancellationToken);
     #endregion
     
     public Task<CreateStorageResult> CreateStorageAsync(

@@ -25,6 +25,26 @@ namespace Hannibal.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("Hannibal.Models.Computer", b =>
+                {
+                    b.Property<string>("UserId")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Id")
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("LastSeen")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("UserId", "Id");
+
+                    b.ToTable("Computers");
+                });
+
             modelBuilder.Entity("Hannibal.Models.Endpoint", b =>
                 {
                     b.Property<int>("Id")
@@ -269,6 +289,9 @@ namespace Hannibal.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<string>("ComputerId")
+                        .HasColumnType("text");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -325,6 +348,8 @@ namespace Hannibal.Migrations
                         .HasColumnType("text");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("UserId", "ComputerId");
 
                     b.ToTable("Storages");
                 });
@@ -599,6 +624,14 @@ namespace Hannibal.Migrations
                     b.Navigation("RecentJob");
 
                     b.Navigation("Rule");
+                });
+
+            modelBuilder.Entity("Hannibal.Models.Storage", b =>
+                {
+                    b.HasOne("Hannibal.Models.Computer", null)
+                        .WithMany()
+                        .HasForeignKey("UserId", "ComputerId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<string>", b =>

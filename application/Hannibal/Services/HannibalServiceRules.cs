@@ -237,9 +237,28 @@ public partial class HannibalService
     {
         await _obtainUser();
 
-        if (!await _rulesOf(_currentUser!.Id).AnyAsync(r => r.Id == ruleId, cancellationToken))
+        var rule = await _rulesOf(_currentUser!.Id)
+            .Include(r => r.SourceEndpoint.Storage)
+            .Include(r => r.DestinationEndpoint.Storage)
+            .FirstOrDefaultAsync(r => r.Id == ruleId, cancellationToken);
+        if (rule == null)
         {
             throw new KeyNotFoundException($"No rule found for id {ruleId}");
+        }
+
+        // No agent would get the job.
+        if (StorageComputer.AreApart(rule.SourceEndpoint.Storage, rule.DestinationEndpoint.Storage))
+        {
+            throw new InvalidOperationException(
+                "Source and destination are folders of two different computers, so no agent can run this rule.");
+        }
+
+        var withoutComputer = _storagesWithoutComputer(rule.SourceEndpoint, rule.DestinationEndpoint,
+            await _computersOf(_currentUser.Id).AnyAsync(cancellationToken));
+        if (withoutComputer.Count > 0)
+        {
+            throw new InvalidOperationException(
+                $"Please choose the computer of {string.Join(" and ", withoutComputer)} on the Storages page first.");
         }
 
         await using var transaction = await _context.Database.BeginTransactionAsync(cancellationToken);
@@ -285,6 +304,12 @@ public partial class HannibalService
     }
 
 
+    private static List<string> _storagesWithoutComputer(Endpoint source, Endpoint destination, bool hasComputers)
+        => new[] { source.Storage, destination.Storage }
+            .Where(s => StorageComputer.IsMissing(s, hasComputers))
+            .Select(s => s.UriSchema).Distinct().ToList();
+
+
     /**
      * Every rule of the user, with when and why it runs next or what it waits for.
      */
@@ -293,9 +318,10 @@ public partial class HannibalService
         await _obtainUser();
 
         var rules = await _rulesOf(_currentUser!.Id)
-            .Include(r => r.SourceEndpoint)
-            .Include(r => r.DestinationEndpoint)
+            .Include(r => r.SourceEndpoint.Storage)
+            .Include(r => r.DestinationEndpoint.Storage)
             .ToListAsync(cancellationToken);
+        bool hasComputers = await _computersOf(_currentUser.Id).AnyAsync(cancellationToken);
         var states = await _ruleStatesOf(_currentUser.Id)
             .Include(rs => rs.RecentJob).ThenInclude(j => j.SourceEndpoint)
             .Include(rs => rs.RecentJob).ThenInclude(j => j.DestinationEndpoint)
@@ -323,6 +349,16 @@ public partial class HannibalService
                     ? null
                     : calculator.CalculateNextExecution(rule, state, now)
             };
+
+            if (state is not { RecentJob.State: Job.JobState.Executing })
+            {
+                // A job that waits is judged by its own folders, people may have changed the rule since.
+                var (source, destination) = state is { RecentJob.State: Job.JobState.Ready }
+                    ? (state.RecentJob.SourceEndpoint, state.RecentJob.DestinationEndpoint)
+                    : (rule.SourceEndpoint, rule.DestinationEndpoint);
+                dto.IsBetweenComputers = StorageComputer.AreApart(source.Storage, destination.Storage);
+                dto.StoragesWithoutComputer = _storagesWithoutComputer(source, destination, hasComputers);
+            }
 
             var writers = new HashSet<int>();
             if (state is { RecentJob.State: Job.JobState.Ready })

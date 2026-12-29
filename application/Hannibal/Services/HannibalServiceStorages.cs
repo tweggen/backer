@@ -1,4 +1,5 @@
 using Hannibal.Models;
+using Hannibal.Services.Scheduling;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -31,10 +32,9 @@ public partial class HannibalService
             throw new ArgumentException("Host must not be empty for a git storage.");
         }
 
-        bool isHttpUrl = Uri.TryCreate(host, UriKind.Absolute, out var hostUri)
-                          && (hostUri.Scheme == Uri.UriSchemeHttp || hostUri.Scheme == Uri.UriSchemeHttps);
-        bool isFsRoot = Path.IsPathFullyQualified(host);
-        if (!isHttpUrl && !isFsRoot)
+        // A server on Linux does not take "D:/x" for a complete path, but the agent may run on Windows.
+        bool isFsRoot = Path.IsPathFullyQualified(host) || LocalStorage.IsWindowsBasePath(host);
+        if (!GitRemoteUrl.IsHttpUrl(host) && !isFsRoot)
         {
             throw new ArgumentException(
                 $"Host '{host}' must be an absolute http/https URL or an absolute filesystem root for a git storage.");
@@ -97,6 +97,54 @@ public partial class HannibalService
         _throwOnError(LocalStorage.BasePathError(storage.Host));
     }
 
+    /**
+     * Which computer a storage has after a change. A request without one leaves it as it
+     * is: an old agent writes back whole storages and does not know the field.
+     */
+    private async Task<string?> _computerOfAsync(
+        Storage storage, Storage? existing, string userId, CancellationToken cancellationToken)
+    {
+        if (!StorageComputer.IsInFolder(storage))
+        {
+            return null;
+        }
+
+        if (string.IsNullOrEmpty(storage.ComputerId) || storage.ComputerId == existing?.ComputerId)
+        {
+            return existing?.ComputerId;
+        }
+
+        if (!await _computersOf(userId).AnyAsync(c => c.Id == storage.ComputerId, cancellationToken))
+        {
+            throw new ArgumentException("The computer of the storage is not known.");
+        }
+
+        return storage.ComputerId;
+    }
+
+
+    /**
+     * To be called before a storage gets another computer, or turns into a folder or
+     * back, with the lock of the folders in use. That is like moving the folder: a
+     * transfer would go on in the old one.
+     *
+     * @return False if a job uses the storage, which must then stay where it is.
+     */
+    private async Task<bool> _mayMoveStorageAsync(string userId, int storageId, CancellationToken cancellationToken)
+    {
+        var jobs = _jobsOf(userId).Where(
+            j => j.SourceEndpoint.StorageId == storageId || j.DestinationEndpoint.StorageId == storageId);
+        if (await jobs.AnyAsync(j => j.State == Job.JobState.Executing, cancellationToken))
+        {
+            return false;
+        }
+
+        // A silent agent would otherwise get its job back, see ReportJobAsync.
+        await jobs.Where(j => j.State == Job.JobState.DoneFailure && j.Owner != "")
+            .ExecuteUpdateAsync(set => set.SetProperty(j => j.Owner, ""), cancellationToken);
+        return true;
+    }
+
     private static void _throwOnError(string? error)
     {
         if (error != null)
@@ -132,6 +180,16 @@ public partial class HannibalService
         return listStorages;
     }
 
+
+    public async Task<IEnumerable<Computer>> GetComputersAsync(CancellationToken cancellationToken)
+    {
+        await _obtainUser();
+
+        return await _computersOf(_currentUser!.Id).OrderBy(c => c.Name).ThenBy(c => c.Id)
+            .ToListAsync(cancellationToken);
+    }
+
+
     public async Task<CreateStorageResult> CreateStorageAsync(
         Storage storage,
         CancellationToken cancellationToken)
@@ -148,6 +206,7 @@ public partial class HannibalService
         _validateStorage(storage.Technology, storage.Host);
         _validateBasePath(storage, null);
         await _validateNameAsync(storage, null, storage.UserId, cancellationToken);
+        storage.ComputerId = await _computerOfAsync(storage, null, storage.UserId, cancellationToken);
 
         await _context.Storages.AddAsync(storage, cancellationToken);
         await _context.SaveChangesAsync(cancellationToken);
@@ -205,6 +264,9 @@ public partial class HannibalService
         Storage updatedStorage,
         CancellationToken cancellationToken)
     {
+        await using var transaction = await _context.Database.BeginTransactionAsync(cancellationToken);
+        await RuleChain.LockAsync(_context, userId, cancellationToken);
+
         var storage = await _storagesOf(userId)
             .FirstOrDefaultAsync(e => e.Id == id, cancellationToken);
             
@@ -231,6 +293,15 @@ public partial class HannibalService
         _validateStorage(updatedStorage.Technology, updatedStorage.Host);
         _validateBasePath(updatedStorage, storage);
         await _validateNameAsync(updatedStorage, storage, storage.UserId, cancellationToken);
+
+        var computerId = await _computerOfAsync(updatedStorage, storage, userId, cancellationToken);
+        bool computerChanged = computerId != storage.ComputerId;
+        if ((computerChanged || StorageComputer.IsInFolder(updatedStorage) != StorageComputer.IsInFolder(storage))
+            && !await _mayMoveStorageAsync(userId, id, cancellationToken))
+        {
+            throw new InvalidOperationException(
+                "A job is using this storage. Its computer can be changed when the job has ended.");
+        }
 
         // Track if tokens changed for reauthentication notification.
         // Note that clearing a previously set token (OAuth2 disconnect) counts
@@ -293,8 +364,10 @@ public partial class HannibalService
         storage.Password = updatedStorage.Password;
         storage.Domain = updatedStorage.Domain;
         storage.Port = updatedStorage.Port;
+        storage.ComputerId = computerId;
 
         await _context.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
         
         /*
          * At this point we must inform the local instances that the storage
@@ -305,6 +378,12 @@ public partial class HannibalService
             _logger.LogInformation($"Storage {storage.Id} ({storage.Technology}) credentials or name updated, notifying agents");
             await _hannibalHub.NotifyUserAsync(
                 userId, "StorageReauthenticated", storage.UriSchema);
+        }
+
+        if (computerChanged)
+        {
+            // Its jobs may have waited for that.
+            await _hannibalHub.NotifyUserAsync(userId, "NewJobAvailable");
         }
         
         return storage;

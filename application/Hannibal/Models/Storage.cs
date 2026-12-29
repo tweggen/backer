@@ -24,6 +24,12 @@ public class Storage
     public int? Port { get; set; }
     public string Domain { get; set; }
 
+    /**
+     * On which computer the folder is, if this storage is one (StorageComputer).
+     * Null for all others, and until somebody has chosen it.
+     */
+    public string? ComputerId { get; set; }
+
     private DateTime _createdAt;
 
     public DateTime CreatedAt
@@ -103,6 +109,7 @@ public class Storage
         Host = other.Host;
         Port = other.Port;
         Domain = other.Domain;
+        ComputerId = other.ComputerId;
 
         CreatedAt = other.CreatedAt;
         UpdatedAt = other.UpdatedAt;

@@ -131,6 +131,10 @@ public partial class HannibalService
         await using var transaction = await _context.Database.BeginTransactionAsync(cancellationToken);
         await _lockFoldersInUseAsync(cancellationToken);
 
+        // First, or the very first request of a new agent would still get any folder.
+        await _rememberComputerAsync(acquireParams, cancellationToken);
+        bool hasComputers = await _computersOf(_currentUser!.Id).AnyAsync(cancellationToken);
+
         var listPossibleJobs = await _jobsOf(_currentUser!.Id)
             .Where(j => j.State == Job.JobState.Ready && j.Owner == "")
             .Include(j => j.SourceEndpoint)
@@ -172,6 +176,15 @@ public partial class HannibalService
                 _logger.LogWarning(
                     "Skipping job {jobId} because a local storage of it has a base path, which agent {owner} is too old for. Update the agent.",
                     candidate.Id, acquireParams.Owner);
+                continue;
+            }
+
+            if (new[] { candidate.SourceEndpoint.Storage, candidate.DestinationEndpoint.Storage }
+                    .FirstOrDefault(s => !StorageComputer.MayWork(s, acquireParams.ComputerId, hasComputers)) is { } elsewhere)
+            {
+                _logger.LogInformation(
+                    "Skipping job {jobId} because the folder of storage {storageId} belongs to computer {storageComputer}, not to {computer} of the agent.",
+                    candidate.Id, elsewhere.Id, elsewhere.ComputerId ?? "(not chosen)", acquireParams.ComputerId ?? "(unknown)");
                 continue;
             }
 
@@ -259,6 +272,37 @@ public partial class HannibalService
             throw new KeyNotFoundException(
                 $"No job found for owner {acquireParams.Owner} with caps {acquireParams.Capabilities}");
         }
+    }
+
+
+    /**
+     * Only at most once an hour, because agents ask all the time. The caller holds the
+     * lock of the user, so two requests at once do not both add the computer.
+     */
+    private async Task _rememberComputerAsync(AcquireParams acquireParams, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrEmpty(acquireParams.ComputerId))
+        {
+            return;
+        }
+
+        var name = acquireParams.ComputerName ?? "";
+        var now = DateTime.UtcNow;
+        var computer = await _computersOf(_currentUser!.Id)
+            .FirstOrDefaultAsync(c => c.Id == acquireParams.ComputerId, cancellationToken);
+        if (computer == null)
+        {
+            computer = new Computer { UserId = _currentUser.Id, Id = acquireParams.ComputerId };
+            _context.Computers.Add(computer);
+        }
+        else if (computer.Name == name && computer.LastSeen > now.AddHours(-1))
+        {
+            return;
+        }
+
+        computer.Name = name;
+        computer.LastSeen = now;
+        await _context.SaveChangesAsync(cancellationToken);
     }
 
 

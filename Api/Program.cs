@@ -631,6 +631,17 @@ app.MapGet("/api/hannibal/v1/storages", async (
     .WithName("GetStorages");
 
     
+app.MapGet("/api/hannibal/v1/computers", async (
+        IHannibalService higginsService,
+        CancellationToken cancellationToken) =>
+    {
+        var result = await higginsService.GetComputersAsync(cancellationToken);
+        return Results.Ok(result);
+    })
+    .RequireAuthorization()
+    .WithName("GetComputers");
+
+
 app.MapGet("/api/hannibal/v1/storages/{id}", async (
         IHannibalService higginsService,
         int id,
@@ -668,6 +679,10 @@ app.MapPut("/api/hannibal/v1/storages/{id}", async (
         catch (ArgumentException e)
         {
             return Results.BadRequest(new { error = e.Message });
+        }
+        catch (InvalidOperationException e)
+        {
+            return Results.Conflict(new { error = e.Message });
         }
     })
     .RequireAuthorization()

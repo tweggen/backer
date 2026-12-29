@@ -120,6 +120,11 @@ public static class AgentCapabilities
  */
 public static class GitRemoteUrl
 {
+    /** Otherwise the Host of a git storage is a folder. */
+    public static bool IsHttpUrl(string? host)
+        => Uri.TryCreate(host, UriKind.Absolute, out var uri)
+           && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
+
     /**
      * Join Host and Path with exactly one "/", appending ".git" unless the
      * last path segment already ends in it (case-insensitive). For an
@@ -137,10 +142,7 @@ public static class GitRemoteUrl
         host = (host ?? string.Empty).Trim();
         path = (path ?? string.Empty).Trim();
 
-        bool isHttpUrl = Uri.TryCreate(host, UriKind.Absolute, out var hostUri)
-                          && (hostUri.Scheme == Uri.UriSchemeHttp || hostUri.Scheme == Uri.UriSchemeHttps);
-
-        if (isHttpUrl)
+        if (IsHttpUrl(host))
         {
             var normalizedHost = host.TrimEnd('/').ToLowerInvariant();
             var trimmedPath = path.TrimStart('/');
