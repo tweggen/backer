@@ -113,14 +113,14 @@ every start). So the computer stays the same after a restart, an update or a new
 
 - **After Windows or Linux was installed again, it is a new computer.** Restore the folders first, then
   choose it. Otherwise a Sync from the empty folders would delete the backup.
-- **A copy of a whole system** (disk image, virtual machine) has the id of the original, unless it was given
-  a new one. Two such computers must not both have an agent of the same account.
+- **A copy of a whole system** (disk image, virtual machine, container image with a `/etc/machine-id`) has the
+  id of the original, unless it was given a new one. Two such computers must not both have an agent of the same account.
 - **Without an id of the system,** as in many containers and on macOS, the agent makes one and keeps it as
   `ComputerId` in `config.json`. Do not copy that file to another computer. A container that does not keep
   it is a new computer at every start. If the file cannot be written, the agent sends no id, says so
   in the log, and gets no jobs for folders once the account has a known computer.
-- **If the id of the system cannot be read for once,** the agent tries for some seconds and then does as
-  if there were none. The folders wait until its next start. The log says so.
+- **If the system has an id that cannot be read for once,** the agent sends none, says so in the log and tries
+  again before each request for a job. Until then the folders of a chosen computer wait.
 
 ## DI Registration Chain (Program.cs)
 

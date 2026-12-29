@@ -29,7 +29,7 @@ more condition for getting a job, next to engine and network.
 
 - **An agent says on which computer it runs:** `AcquireParams` gets `ComputerId` and `ComputerName`.
   The id comes from the operating system (Linux `/etc/machine-id`, Windows `MachineGuid`), hashed
-  together with a text of Backer, as neither should be sent to others as it is. Where it cannot be read
+  together with a text of Backer, as neither should be sent to others as it is. Where there is none
   (also if the file is empty or says `uninitialized`), the agent makes a random one and keeps it in its settings. The name is only for people.
 - **The server remembers the computers of an account** in a new table: account, id, name, last seen. An
   agent gets there by asking for a job. "Last seen" is written once an hour at most.
@@ -119,7 +119,8 @@ Each step is one ticket and one PR. After step 1 alone, everything works as befo
 - [x] 2.2 Without a readable id the agent uses its own, and the same one after a restart, as long as its
       settings stay.
       *`ComputerTests`, and in a container without `/etc/machine-id` content and with `uninitialized`. An id that
-      cannot be saved is not used: it would be a new computer at every start.*
+      cannot be saved is not used: it would be a new computer at every start. Neither does the agent make one if the
+      system has an id that cannot be read for once: that would be a second computer, which nobody can remove.*
 - [x] 2.3 Two agents with different ids and the same folder path, against one server: each does only its
       own jobs. Automated in `Backer.E2ETests` with the rclone stub and an id set for tests only; once by
       hand with the real rclone, a Sync included, in two containers and with a test account, never a live one. The output goes

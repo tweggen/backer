@@ -88,18 +88,21 @@ public sealed class ComputerTests : IDisposable
     }
 
 
-    [Theory]
-    [InlineData(4, true)]
-    [InlineData(int.MaxValue, false)]
-    public async Task ASystemIdThatCannotBeRead_IsTriedAgain(int failures, bool isRead)
+    /// <summary>With an id of its own it would be a second computer, and nobody can remove one.</summary>
+    [Fact]
+    public async Task ASystemIdThatCannotBeRead_IsNotReplaced()
     {
         var expected = await _identifyAsync(() => _system);
+        var failures = 2;
+        using var helper = _configHelper();
+        var identifier = _identifier(() => failures-- > 0 ? throw new IOException("busy") : _system, helper);
 
-        var computer = await _identifyAsync(() => failures-- > 0 ? throw new IOException("busy") : _system);
+        (await identifier.GetAsync(CancellationToken.None)).Should().BeNull();
+        (await identifier.GetAsync(CancellationToken.None)).Should().BeNull();
+        File.Exists(ConfigFile).Should().BeFalse();
+        _log.Lines.Count(l => l.Contains("cannot be read")).Should().Be(1, "the user has to know why the folders wait");
 
-        computer.Should().NotBeNull();
-        (computer == expected).Should().Be(isRead);
-        _log.Text.Contains("cannot be read").Should().Be(!isRead, "the user has to know why the folders wait");
+        (await identifier.GetAsync(CancellationToken.None)).Should().Be(expected, "that needs no restart");
     }
 
 
@@ -286,7 +289,7 @@ public sealed class ComputerTests : IDisposable
         => new(NullLogger<ConfigHelper<RCloneServiceOptions>>.Instance, b => b, configDirectory: _settings);
 
     private ComputerIdentifier _identifier(Func<Guid?> system, ConfigHelper<RCloneServiceOptions> helper)
-        => new(new SystemIdFrom(system), helper, _log.For<ComputerIdentifier>()) { _retryDelay = TimeSpan.FromMilliseconds(1) };
+        => new(new SystemIdFrom(system), helper, _log.For<ComputerIdentifier>());
 
     private async Task<ComputerIdentity?> _identifyAsync(Func<Guid?> system)
     {

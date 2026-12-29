@@ -43,7 +43,7 @@ For this repository specifically:
   otherwise; all seven suites measured on Linux 2026-12-26 against a local PostgreSQL:
   `Hannibal.Tests` 228 of 230 (2026-12-29), `WorkerRClone.Tests` 112 of 113 (2026-12-29, the opt-in OneDrive check skips),
   `Tools.Tests` 22 of 22 (2026-12-29), `WorkerGit.Tests` 28 of 30 (one skips), `Hannibal.IntegrationTests` 323
-  of 323 (2026-12-29), `BackerAgent.IntegrationTests` 128 of 131 (2026-12-29), `Backer.E2ETests` 13 of 14. `Hannibal.IntegrationTests`
+  of 323 (2026-12-29), `BackerAgent.IntegrationTests` 127 of 130 (2026-12-29), `Backer.E2ETests` 13 of 14. `Hannibal.IntegrationTests`
   and `Backer.E2ETests` skip cleanly with no PostgreSQL — a fully skipped suite also exits 0, so
   confirm they ran before calling integration coverage green.
 - **CI does not test the code.** `.github/workflows/process.yml` fails when `NASSAU-PROCESS.md` no longer

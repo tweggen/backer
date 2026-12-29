@@ -11,15 +11,13 @@ namespace BackerAgent;
 /// installed again. Both times the folders under the same paths are others, and a Sync from
 /// them would delete the backup (plan-computers.md, D2).
 ///
-/// Without it, the agent makes an id and keeps it in config.json. It does not remember that of
-/// the system there: an agent in a container that uses the settings of its host would then
-/// pass for the host. If the system's id cannot be read for once, the agent is on a computer that
-/// nobody has chosen until the next start. Its folders wait, which harms nothing.
+/// If the system has none, the agent makes an id and keeps it in config.json. It does not remember
+/// that of the system there: an agent in a container that uses the settings of its host would then
+/// pass for the host. Nor does it make one if the system's id cannot be read for once: that would
+/// be a second computer in the account for ever. Such an agent has no id until it can read it.
 /// </summary>
 public class ComputerIdentifier : IComputerIdentifier
 {
-    private const int _tries = 5;
-
     private readonly SystemId _systemId;
     private readonly ConfigHelper<RCloneServiceOptions> _configHelper;
     private readonly ILogger<ComputerIdentifier> _logger;
@@ -28,9 +26,6 @@ public class ComputerIdentifier : IComputerIdentifier
     private readonly SemaphoreSlim _finding = new(1, 1);
     private ComputerIdentity? _computer;
     private bool _hasWarned;
-
-    // internal so a test does not have to wait that long.
-    internal TimeSpan _retryDelay = TimeSpan.FromSeconds(1);
 
     public ComputerIdentifier(
         SystemId systemId,
@@ -43,12 +38,13 @@ public class ComputerIdentifier : IComputerIdentifier
     }
 
 
+    /// <summary>The workers ask before each request for a job, so without an id it looks again.</summary>
     public async Task<ComputerIdentity?> GetAsync(CancellationToken cancellationToken)
     {
         await _finding.WaitAsync(cancellationToken);
         try
         {
-            if (_computer == null && await _findIdAsync(cancellationToken) is { } id)
+            if (_computer == null && _findId() is { } id)
             {
                 _computer = new ComputerIdentity(id, Environment.MachineName);
                 _logger.LogInformation(
@@ -64,13 +60,26 @@ public class ComputerIdentifier : IComputerIdentifier
     }
 
 
-    private async Task<string?> _findIdAsync(CancellationToken cancellationToken)
+    private string? _findId()
     {
-        if (await _readSystemIdAsync(cancellationToken) is { } systemId)
+        Guid? systemId;
+        try
+        {
+            systemId = _systemId.Read();
+        }
+        catch (Exception e)
+        {
+            _warnOnce(e,
+                "The id of the operating system cannot be read. Once the account has a known computer, jobs for "
+                + "folders of this one wait until it can be. Backer goes on trying.");
+            return null;
+        }
+
+        if (systemId != null)
         {
             // Everybody who knows the id of a system could recognise it elsewhere, hence the hash.
             return Convert.ToHexStringLower(HMACSHA256.HashData(
-                Encoding.UTF8.GetBytes(systemId.ToString("N")), Encoding.UTF8.GetBytes("Backer computer")))[..32];
+                Encoding.UTF8.GetBytes(systemId.Value.ToString("N")), Encoding.UTF8.GetBytes("Backer computer")))[..32];
         }
 
         try
@@ -83,7 +92,7 @@ public class ComputerIdentifier : IComputerIdentifier
             }
 
             _logger.LogWarning(
-                "The operating system has no id that Backer can read, so Backer uses one of its own and keeps it in "
+                "The operating system has no id, so Backer uses one of its own and keeps it in "
                 + "its config.json. Do not copy that file to another computer: both would count as the same one.");
             return id;
         }
@@ -95,43 +104,20 @@ public class ComputerIdentifier : IComputerIdentifier
              * grow. Without one, the agent goes on as before version 1.5.0: it gets jobs for
              * folders only as long as the account has no known computer.
              */
-            if (!_hasWarned)
-            {
-                _hasWarned = true;
-                _logger.LogError(e,
-                    "This computer has no id, and Backer cannot save one of its own in its config.json. "
-                    + "Jobs for folders of this computer will not run here.");
-            }
-
+            _warnOnce(e,
+                "This computer has no id, and Backer cannot save one of its own in its config.json. Once the "
+                + "account has a known computer, jobs for folders of this one wait until it can.");
             return null;
         }
     }
 
 
-    private async Task<Guid?> _readSystemIdAsync(CancellationToken cancellationToken)
+    private void _warnOnce(Exception e, string message)
     {
-        for (int i = 1;; ++i)
+        if (!_hasWarned)
         {
-            try
-            {
-                return _systemId.Read();
-            }
-            catch (Exception e) when (i < _tries)
-            {
-                _logger.LogDebug(e, "The id of the operating system cannot be read, trying again.");
-                await Task.Delay(_retryDelay, cancellationToken);
-            }
-            catch (Exception e)
-            {
-                if (!_hasWarned)
-                {
-                    _logger.LogError(e,
-                        "The id of the operating system cannot be read. If this computer was chosen on the website "
-                        + "before, its folders wait until the agent can read it again after a restart.");
-                }
-
-                return null;
-            }
+            _hasWarned = true;
+            _logger.LogError(e, "{message}", message);
         }
     }
 }

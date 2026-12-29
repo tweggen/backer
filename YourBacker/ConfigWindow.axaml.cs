@@ -64,8 +64,12 @@ public partial class ConfigWindow : Window
         try
         {
             var state = await _http.GetFromJsonAsync<RCloneServiceState>("/status");
-            ComputerText.Text = ComputerNotice.For(state?.StoragesWithoutComputer ?? []);
-            ComputerText.IsVisible = ComputerText.Text != null;
+            var names = state?.StoragesWithoutComputer ?? [];
+            ComputerText.Text =
+                $"Backups of {string.Join(", ", names.Select(name => $"“{name}”"))} wait. "
+                + "Please choose the computer on the Storages page of the website. "
+                + $"This one is called {Environment.MachineName}.";
+            ComputerText.IsVisible = names.Count > 0;
         }
         catch (Exception ex)
         {
