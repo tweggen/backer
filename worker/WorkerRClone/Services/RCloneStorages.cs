@@ -17,7 +17,9 @@ public class RCloneStorages
     
     // Several jobs may start at the same time.
     private readonly object _lo = new();
-    private readonly SortedDictionary<string, StorageState> _mapStorageStates = new();
+
+    // By storage, as each has its own login. With another technology, it needs another state.
+    private readonly SortedDictionary<(int Id, string Technology), StorageState> _mapStorageStates = new();
 
     public RCloneStorages(
         ILogger<RCloneStorages> logger,
@@ -42,14 +44,15 @@ public class RCloneStorages
         CancellationToken cancellationToken,
         bool forceRefresh = false)
     {
+        var key = (storage.Id, storage.Technology);
         lock (_lo)
         {
             if (forceRefresh)
             {
-                _mapStorageStates.Remove(storage.Technology);
+                _mapStorageStates.Remove(key);
             }
 
-            if (_mapStorageStates.TryGetValue(storage.Technology, out var existing))
+            if (_mapStorageStates.TryGetValue(key, out var existing))
             {
                 return existing;
             }
@@ -66,7 +69,7 @@ public class RCloneStorages
         {
             lock (_lo)
             {
-                _mapStorageStates[storage.Technology] = state;
+                _mapStorageStates[key] = state;
             }
         }
 

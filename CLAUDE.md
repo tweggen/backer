@@ -43,7 +43,7 @@ For this repository specifically:
   otherwise; all seven suites measured on Linux 2026-12-26 against a local PostgreSQL:
   `Hannibal.Tests` 228 of 230 (2026-12-29), `WorkerRClone.Tests` 112 of 113 (2026-12-29, the opt-in OneDrive check skips),
   `Tools.Tests` 14 of 14 (2026-12-28), `WorkerGit.Tests` 28 of 30 (one skips), `Hannibal.IntegrationTests` 323
-  of 323 (2026-12-29), `BackerAgent.IntegrationTests` 111 of 114 (2026-12-29), `Backer.E2ETests` 12 of 13. `Hannibal.IntegrationTests`
+  of 323 (2026-12-29), `BackerAgent.IntegrationTests` 116 of 119 (2026-12-29), `Backer.E2ETests` 12 of 13. `Hannibal.IntegrationTests`
   and `Backer.E2ETests` skip cleanly with no PostgreSQL — a fully skipped suite also exits 0, so
   confirm they ran before calling integration coverage green.
 - **CI does not test the code.** `.github/workflows/process.yml` fails when `NASSAU-PROCESS.md` no longer
@@ -211,6 +211,8 @@ packaging/debian/test-deb.sh dist/backer_<version>_amd64.deb
     base path in `Host`; without one, paths start at the root. The rules for both, and the uri that
     rclone gets, are in `LocalStorage` (`application/Hannibal/Models/`), used by server, Poe and agent.
     Only agents with the capability `local-base-path` get jobs with a base path
+  - People have several storages of one technology, such as two OneDrive accounts. Whatever belongs to a
+    storage is found by the storage, never by its technology: the agent once used one login for all of them
   - **A storage that is a folder belongs to a computer** (`Storage.ComputerId`, `StorageComputer`): local
     ones, and git with a path in `Host`. Agents say with `AcquireParams` on which computer they run, which
     also makes it known (`Computers`), and get only jobs whose folders are all there. Once an account has
