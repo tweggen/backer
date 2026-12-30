@@ -78,6 +78,7 @@ public class FullLoopTests
                 Technology = "local",
                 UriSchema = uriSchema,
                 Host = basePath,
+                ComputerId = await harness.GetComputerIdAsync(),
                 IsActive = true
             });
 

@@ -111,6 +111,11 @@ builder.Services.AddSingleton<ConfigHelper<RCloneServiceOptions>>(sp =>
     return helper;
 });
 
+// One for both workers: together they are the agent of this computer.
+builder.Services.AddSingleton<SystemId>();
+builder.Services.AddSingleton<IComputerIdentifier, ComputerIdentifier>();
+builder.Services.AddSingleton<StoragesWithoutComputer>();
+
 builder.Services.Configure<RCloneServiceOptions>(
     builder.Configuration.GetSection("RCloneService"));
 
@@ -235,6 +240,12 @@ app.UseLocalRequestGuard();
 app.Services.GetRequiredService<ConfigHelper<RCloneServiceOptions>>();
 
 /*
+ * The workers would do it when they first ask for a job. Doing it now puts the id into the log also
+ * of an agent that never asks, see SkipJobAcquisition.
+ */
+_ = app.Services.GetRequiredService<IComputerIdentifier>().GetAsync(CancellationToken.None);
+
+/*
  * An agent without a working account waits longer and longer between attempts
  * to connect to the hub. A new configuration is a reason to try at once.
  */
@@ -346,17 +357,9 @@ app.MapPut("/config", async (
         return Results.BadRequest("Backer username must be provided.");
     }
 
-    /*
-     * The other settings of the agent in config.json stay as they are.
-     */
-    var stored = configHelper.Load();
-
-    if (!string.IsNullOrWhiteSpace(update.BackerPassword))
+    if (string.IsNullOrWhiteSpace(update.BackerPassword))
     {
-        stored.BackerPassword = update.BackerPassword;
-    }
-    else
-    {
+        var stored = configHelper.Load();
         var current = options.CurrentValue;
         if (string.IsNullOrWhiteSpace(stored.BackerPassword ?? current.BackerPassword)
             || !string.Equals(stored.BackerUsername ?? current.BackerUsername, update.BackerUsername,
@@ -366,10 +369,19 @@ app.MapPut("/config", async (
         }
     }
 
-    stored.UrlSignalR = update.UrlSignalR;
-    stored.BackerUsername = update.BackerUsername;
-    stored.Autostart = update.Autostart;
-    configHelper.Save(stored);
+    /*
+     * The other settings of the agent in config.json stay as they are.
+     */
+    configHelper.Update(stored =>
+    {
+        stored.UrlSignalR = update.UrlSignalR;
+        stored.BackerUsername = update.BackerUsername;
+        stored.Autostart = update.Autostart;
+        if (!string.IsNullOrWhiteSpace(update.BackerPassword))
+        {
+            stored.BackerPassword = update.BackerPassword;
+        }
+    });
 
     return agentLogin.NeedsRestartFor(update.BackerUsername)
         ? Results.Ok("Saved. Restart this computer or its BackerAgent service to use this account. "

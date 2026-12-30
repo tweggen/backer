@@ -5,6 +5,7 @@ using System.Net.Http.Json;
 using Hannibal;
 using Hannibal.Client.Configuration;
 using Hannibal.Data;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using TestSupport.Agent;
 using TestSupport.Api;
@@ -117,7 +118,39 @@ public sealed class FullLoopHarness : IAsyncDisposable
         var token = await api.RegisterAndGetTokenAsync(email, Password);
         api.DefaultTokenLifetime = agentTokenLifetime;
 
-        var agent = await AgentHostFactory.CreateAsync(new AgentHostOptions
+        var agent = await _createAgentAsync(api, accountIsEntered ? email : null, configureGitWorkerOptions);
+        var harness = new FullLoopHarness(api, agent, email);
+
+        harness.Client = api.CreateApiClient();
+        harness.Client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", token);
+
+        if (accountIsEntered)
+        {
+            await agent.StartAgentAsync();
+        }
+        else
+        {
+            _ = agent.Services;
+        }
+
+        return harness;
+    }
+
+    /// <summary>
+    /// The same account on another computer. The caller disposes it, before the harness.
+    /// </summary>
+    public async Task<AgentHostFactory> StartOtherAgentAsync(Guid systemId)
+    {
+        var agent = await _createAgentAsync(Api, UserEmail, null, systemId);
+        await agent.StartAgentAsync();
+        return agent;
+    }
+
+    private static Task<AgentHostFactory> _createAgentAsync(
+        BackerApiFactory api, string? email, Action<GitWorkerOptions>? configureGitWorkerOptions, Guid? systemId = null)
+    {
+        var agentOptions = new AgentHostOptions
         {
             HannibalClient = HannibalClientMode.Real,
 
@@ -135,8 +168,8 @@ public sealed class FullLoopHarness : IAsyncDisposable
 
             ConfigureRCloneOptions = options =>
             {
-                options.BackerUsername = accountIsEntered ? email : null;
-                options.BackerPassword = accountIsEntered ? Password : null;
+                options.BackerUsername = email;
+                options.BackerPassword = email != null ? Password : null;
             },
             ConfigureGitWorkerOptions = configureGitWorkerOptions,
             ConfigureServices = services =>
@@ -157,25 +190,21 @@ public sealed class FullLoopHarness : IAsyncDisposable
                 services.AddHttpClient(nameof(Hannibal.Client.IIdentityApiService))
                     .ConfigurePrimaryHttpMessageHandler(() => api.Server.CreateHandler());
             }
-        });
-
-        var harness = new FullLoopHarness(api, agent, email);
-
-        harness.Client = api.CreateApiClient();
-        harness.Client.DefaultRequestHeaders.Authorization =
-            new AuthenticationHeaderValue("Bearer", token);
-
-        if (accountIsEntered)
+        };
+        if (systemId != null)
         {
-            await agent.StartAgentAsync();
-        }
-        else
-        {
-            _ = agent.Services;
+            agentOptions.SystemId = systemId;
         }
 
-        return harness;
+        return AgentHostFactory.CreateAsync(agentOptions);
     }
+
+    /// <summary>
+    /// The computer of <see cref="Agent"/>, once the server knows it. Without it, nobody gets the jobs of a
+    /// storage that is a folder.
+    /// </summary>
+    public async Task<string> GetComputerIdAsync() =>
+        (await WaitForAsync(context => context.Computers.SingleOrDefaultAsync(), "the agent to ask for a job")).Id;
 
     /// <summary>Configures the account in the running agent, as YourBacker does.</summary>
     /// <returns>What the agent wants the user to know.</returns>

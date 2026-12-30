@@ -14,7 +14,7 @@ Makes heavy use of rclone and other industry proven tools.
 
 ## Installation
 
-The [releases](https://github.com/tweggen/backer/releases) have an installer for Windows and, from 1.4.0
+The [releases](https://github.com/tweggen/backer/releases) have an installer for Windows and, from 1.5.0
 on, a package for Debian and Ubuntu (64 bit Intel or AMD):
 
 ```bash

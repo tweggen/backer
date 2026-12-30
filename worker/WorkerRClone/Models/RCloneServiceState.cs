@@ -80,6 +80,12 @@ public class RCloneServiceState
     public string StateString { get; set; } = "";
     public string Details { get; set; } = "";
 
+    /**
+     * The names of the storages whose backups wait until somebody chooses their computer
+     * on the website.
+     */
+    public IReadOnlyList<string> StoragesWithoutComputer { get; set; } = [];
+
     
     public void SetState(ServiceState newState, string details = "")
     {
@@ -94,6 +100,7 @@ public class RCloneServiceState
         State = o.State;
         StateString = o.StateString;
         Details = o.Details;
+        StoragesWithoutComputer = o.StoragesWithoutComputer;
     }
 
     

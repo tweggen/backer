@@ -50,6 +50,12 @@ public sealed class AgentHostOptions
     public HannibalClientMode HannibalClient { get; set; } = HannibalClientMode.Substitute;
 
     /// <summary>
+    /// The computer this agent believes to run on. Null: its system has no id. Tests only: an
+    /// installed agent has no setting for that, or two of them could pass for the same computer.
+    /// </summary>
+    public Guid? SystemId { get; set; } = Guid.Parse("11111111-2222-3333-4444-555555555555");
+
+    /// <summary>
     /// Applied after the harness defaults, so a test can deviate from them -
     /// for instance to point the agent at a port nothing listens on.
     /// </summary>
@@ -171,6 +177,10 @@ public sealed class AgentHostFactory : WebApplicationFactory<BackerAgentHost>
             factory.Hannibal
                 .GetStoragesAsync(Arg.Any<CancellationToken>())
                 .Returns(Array.Empty<Storage>().AsEnumerable());
+
+            factory.Hannibal
+                .GetComputersAsync(Arg.Any<CancellationToken>())
+                .Returns(Array.Empty<Computer>().AsEnumerable());
 
             factory.Hannibal
                 .AcquireNextJobAsync(Arg.Any<AcquireParams>(), Arg.Any<CancellationToken>())
@@ -323,6 +333,9 @@ public sealed class AgentHostFactory : WebApplicationFactory<BackerAgentHost>
                 services.AddSingleton(Hannibal);
             }
 
+            services.RemoveAll<SystemId>();
+            services.AddSingleton<SystemId>(new FixedSystemId(_options.SystemId));
+
             services.RemoveAll<ConfigHelper<RCloneServiceOptions>>();
             services.AddSingleton(sp =>
             {
@@ -459,6 +472,11 @@ public sealed class AgentHostFactory : WebApplicationFactory<BackerAgentHost>
         target.StallTimeout = source.StallTimeout;
         target.MinFreeDiskBytes = source.MinFreeDiskBytes;
         target.SkipJobAcquisition = source.SkipJobAcquisition;
+    }
+
+    private sealed class FixedSystemId(Guid? id) : SystemId
+    {
+        public override Guid? Read() => id;
     }
 
     protected override void Dispose(bool disposing)

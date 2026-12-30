@@ -75,6 +75,8 @@ public sealed class GitWorkerService : BackgroundService
     private readonly HubConnection _hannibalConnection;
     private readonly IServiceScopeFactory _serviceScopeFactory;
     private readonly INetworkIdentifier _networkIdentifier;
+    private readonly IComputerIdentifier _computerIdentifier;
+    private readonly StoragesWithoutComputer _storagesWithoutComputer;
 
     private bool _isConnectionSubscribed;
     private DateTime _lastJobPollUtc = DateTime.MinValue;
@@ -97,7 +99,9 @@ public sealed class GitWorkerService : BackgroundService
         GitMirrorEngine engine,
         Dictionary<string, HubConnection> connections,
         IServiceScopeFactory serviceScopeFactory,
-        INetworkIdentifier networkIdentifier)
+        INetworkIdentifier networkIdentifier,
+        IComputerIdentifier computerIdentifier,
+        StoragesWithoutComputer storagesWithoutComputer)
     {
         // Unique among all computers: by this name the server knows whose job it is.
         _ownerId = $"worker-git-{Guid.NewGuid():N}";
@@ -109,6 +113,8 @@ public sealed class GitWorkerService : BackgroundService
         _hannibalConnection = connections["hannibal"];
         _serviceScopeFactory = serviceScopeFactory;
         _networkIdentifier = networkIdentifier;
+        _computerIdentifier = computerIdentifier;
+        _storagesWithoutComputer = storagesWithoutComputer;
 
         _logger.LogInformation("GitWorkerService: starting {OwnerId}.", _ownerId);
     }
@@ -276,6 +282,7 @@ public sealed class GitWorkerService : BackgroundService
         {
             Job? job;
             var acquiredAt = DateTime.UtcNow;
+            var computer = await _computerIdentifier.GetAsync(cancellationToken);
             using (var scope = _serviceScopeFactory.CreateScope())
             {
                 var hannibalService = scope.ServiceProvider.GetRequiredService<IHannibalServiceClient>();
@@ -284,10 +291,14 @@ public sealed class GitWorkerService : BackgroundService
                     {
                         Capabilities = "git",
                         Owner = _ownerId,
-                        Networks = _networkIdentifier?.GetCurrentNetwork() ?? "Unknown"
+                        Networks = _networkIdentifier?.GetCurrentNetwork() ?? "Unknown",
+                        ComputerId = computer?.Id,
+                        ComputerName = computer?.Name
                     },
                     cancellationToken);
             }
+
+            _ = _storagesWithoutComputer.CheckAsync();
 
             if (job is null)
             {

@@ -81,7 +81,8 @@ public sealed class GitWorkerServiceTests : IDisposable
             await _waitUntilAsync(
                 () => hannibal.ReceivedCalls().Any(c =>
                     c.GetMethodInfo().Name == nameof(IHannibalServiceClient.AcquireNextJobAsync)
-                    && c.GetArguments()[0] is AcquireParams { Capabilities: "git" } asked
+                    && c.GetArguments()[0] is AcquireParams
+                        { Capabilities: "git", ComputerId: "test-id", ComputerName: "test-name" } asked
                     // A number counted per process would be the same on every computer.
                     && System.Text.RegularExpressions.Regex.IsMatch(asked.Owner, "^worker-git-[0-9a-f]{32}$")),
                 "no git-capability acquisition call ever arrived");
@@ -362,6 +363,8 @@ public sealed class GitWorkerServiceTests : IDisposable
         var hannibal = Substitute.For<IHannibalServiceClient>();
         var networkIdentifier = Substitute.For<INetworkIdentifier>();
         networkIdentifier.GetCurrentNetwork().Returns("test-network");
+        var computerIdentifier = Substitute.For<IComputerIdentifier>();
+        computerIdentifier.GetAsync(Arg.Any<CancellationToken>()).Returns(new ComputerIdentity("test-id", "test-name"));
 
         var services = new ServiceCollection();
         services.AddSingleton(hannibal);
@@ -385,7 +388,10 @@ public sealed class GitWorkerServiceTests : IDisposable
             engine,
             connections,
             provider.GetRequiredService<IServiceScopeFactory>(),
-            networkIdentifier);
+            networkIdentifier,
+            computerIdentifier,
+            new StoragesWithoutComputer(
+                NullLogger<StoragesWithoutComputer>.Instance, provider.GetRequiredService<IServiceScopeFactory>()));
 
         return (service, hannibal);
     }

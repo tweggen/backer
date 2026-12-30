@@ -50,6 +50,13 @@ public class RCloneServiceOptions
      * Shall the rclone operations be started automatically on startup?
      */
     public bool Autostart { get; set; }
+
+    /**
+     * Made by the agent and kept in config.json, only on a computer whose operating system
+     * has no id. Nothing reads it from another place, so it is no way to choose one.
+     * See BackerAgent.ComputerIdentifier.
+     */
+    public string? ComputerId { get; set; }
     
     
     /**
@@ -76,6 +83,7 @@ public class RCloneServiceOptions
         SkipJobAcquisition = o.SkipJobAcquisition;
         UrlSignalR = o.UrlSignalR;
         Autostart = o.Autostart;
+        ComputerId = o.ComputerId;
     }
 
     public RCloneServiceOptions()

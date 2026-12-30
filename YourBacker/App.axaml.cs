@@ -27,6 +27,7 @@ public partial class App : Application
     private TrayIcon? _trayIcon;
     private NativeMenu? _trayMenu;
     private NativeMenuItem? _statusItem;
+    private NativeMenuItem? _computerItem;
     private NativeMenuItem? _startStopItem;
     private NativeMenuItem? _restartItem;
     private NativeMenuItem? _quitLaunchItem;
@@ -130,6 +131,13 @@ public partial class App : Application
             IsEnabled = false
         };
 
+        // The window has the room to say what to do.
+        _computerItem = new NativeMenuItem("Local backups wait...")
+        {
+            IsVisible = false
+        };
+        _computerItem.Click += (s, e) => ShowConfigWindow();
+
         _startStopItem = new NativeMenuItem("Connecting...")
         {
             IsEnabled = false
@@ -171,6 +179,7 @@ public partial class App : Application
         _trayMenu = new NativeMenu
         {
             _statusItem,
+            _computerItem,
             _startStopItem,
             new NativeMenuItemSeparator(),
             _restartItem,
@@ -467,6 +476,7 @@ public partial class App : Application
             _startStopItem.Header = statusText;
             _startStopItem.IsEnabled = false;
         }
+        if (_computerItem != null) _computerItem.IsVisible = false;
         if (_restartItem != null) _restartItem.IsEnabled = false;
         if (_quitLaunchItem != null)
         {
@@ -492,6 +502,12 @@ public partial class App : Application
         if (_statusItem != null)
         {
             _statusItem.Header = status.StateString;
+        }
+
+        var isComputerMissing = status.StoragesWithoutComputer.Count > 0;
+        if (_computerItem != null)
+        {
+            _computerItem.IsVisible = isComputerMissing;
         }
 
         if (_quitLaunchItem != null)
@@ -537,7 +553,8 @@ public partial class App : Application
 
         if (_trayIcon != null)
         {
-            _trayIcon.ToolTipText = $"YourBacker - {status.StateString}";
+            _trayIcon.ToolTipText = $"YourBacker - {status.StateString}"
+                                    + (isComputerMissing ? ", local backups wait" : "");
         }
     }
 }

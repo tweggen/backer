@@ -110,6 +110,8 @@ public class RCloneService : BackgroundService
      */
     private string? _startedRCloneUrl = null;
     private readonly INetworkIdentifier _networkIdentifier;
+    private readonly IComputerIdentifier _computerIdentifier;
+    private readonly StoragesWithoutComputer _storagesWithoutComputer;
     
     private RCloneConfigManager? _configManager = null;
     internal IReadOnlyList<Storage> _listStorages;
@@ -127,7 +129,9 @@ public class RCloneService : BackgroundService
         Dictionary<string, HubConnection> connections,
         IServiceScopeFactory serviceScopeFactory,
         ConfigHelper<RCloneServiceOptions> configHelper,
-        INetworkIdentifier networkIdentifier)
+        INetworkIdentifier networkIdentifier,
+        IComputerIdentifier computerIdentifier,
+        StoragesWithoutComputer storagesWithoutComputer)
     {
         // Unique among all computers: by this name the server knows whose job it is.
         _ownerId = $"worker-rclone-{Guid.NewGuid():N}";
@@ -151,6 +155,15 @@ public class RCloneService : BackgroundService
                 _logger.LogInformation("Using options.");
                 _options = updated;
                 _areOptionsValid = true;
+
+                /*
+                 * Not started yet: StartAsync is still to check the configuration, and then
+                 * finds this one. The agent itself changes it that early, see ComputerIdentifier.
+                 */
+                if (_stateMachine == null)
+                {
+                    return;
+                }
                 
                 /*
                  * Note: CheckConfig will also start the operation if autostart
@@ -172,6 +185,10 @@ public class RCloneService : BackgroundService
         
         _networkIdentifier = networkIdentifier;
         _networkIdentifier.NetworkChanged += _onNetworkChanged;
+
+        _computerIdentifier = computerIdentifier;
+        _storagesWithoutComputer = storagesWithoutComputer;
+        _storagesWithoutComputer.Changed += () => OnStateChanged?.Invoke(GetState());
         
         _logger.LogInformation($"RCloneService: Network initially is {_networkIdentifier.GetCurrentNetwork()}.");
     }
@@ -1175,6 +1192,7 @@ public class RCloneService : BackgroundService
             Job? job;
             var acquiredAt = DateTime.UtcNow;
             {
+                var computer = await _computerIdentifier.GetAsync(cancellationToken);
                 using var scope = _serviceScopeFactory.CreateScope();
                 var hannibalService = scope.ServiceProvider.GetRequiredService<IHannibalServiceClient>();
                 job = await hannibalService.AcquireNextJobAsync(
@@ -1182,10 +1200,14 @@ public class RCloneService : BackgroundService
                     {
                         Capabilities = $"rclone,{AgentCapabilities.LocalBasePath}",
                         Owner = _ownerId,
-                        Networks = _networkIdentifier?.GetCurrentNetwork() ?? "Unknown"
+                        Networks = _networkIdentifier?.GetCurrentNetwork() ?? "Unknown",
+                        ComputerId = computer?.Id,
+                        ComputerName = computer?.Name
                     },
                     cancellationToken);
             }
+
+            _ = _storagesWithoutComputer.CheckAsync();
             if (null == job)
             {
                 /*
@@ -2299,6 +2321,6 @@ public class RCloneService : BackgroundService
 
     public RCloneServiceState GetState()
     {
-        return new RCloneServiceState(_state);
+        return new RCloneServiceState(_state) { StoragesWithoutComputer = _storagesWithoutComputer.Names };
     }
 }
