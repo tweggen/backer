@@ -1,7 +1,8 @@
 # Written by bahamas. Do not edit; run bahamas upgrade.
 format = 0
-bahamas = "v0.3.0"
+bahamas = "v0.5.0"
 targets = ["claude-md"]
+profile = "service"
 tags = []
 
 [source]
@@ -9,26 +10,30 @@ git = "https://github.com/tweggen/nassau-process"
 ref = "main"
 process = "process"
 binding = "bindings/house.toml"
-commit = "45fc30bf3d607b6ae59d0f4c60bc1876067d6cfd"
+overlays = ["overlays/roadmap"]
+commit = "a233092aaeb511c0c9e27ef63e332a7a4da1b6ed"
 
 [params.github]
 repo = "tweggen/backer"
 
 [process]
 name = "nassau"
-version = "1.1.0"
+version = "2.0.0"
 output = "NASSAU-PROCESS.md"
-sha256 = "659c4cefd0dedfd97652e22121d1afd792f2cac081e0962fde9d8dc736d51b66"
+sha256 = "0e14a9c886c16e7675a873e284f757dfd4c7ffc894a13c22d6c4d9f7754c436b"
 
 [binding]
 name = "house"
 sha256 = "f013c07d30df4007418bafc6afa49f36d1ca0ff260bd96573962f7698d129353"
 
+[overlays]
+"overlays/roadmap" = "3cc276f552053d82f512b5af5720c681e63ea93dddb7ef4cb0cd277ffc608974"
+
 [adapters]
 crew = "363251470a1333701bb4653b3945ccc2ac9a164ce0c0200dccb24d051255f2ea"
 git = "builtin"
 github = "builtin"
-thinktank = "f5996128bdafa2f1e201e363bafa50ef2f2c1f952cf3207be6af0897b878d7c4"
+thinktank = "4cdd96e2ef2ae391bdd2aedac1b4c45da800f3efb8758265bb2678293bf7f85b"
 
 [outputs]
-"NASSAU-PROCESS.md" = "278077a996fa9db5a5e6e6b82da2f35d6d62b8c8135df3a2dbd749f83569f1e0"
+"NASSAU-PROCESS.md" = "e66296e620774105d811e7ea0bf6a2b136cf74e87200cdbe0908bc1069efe918"

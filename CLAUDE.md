@@ -51,16 +51,10 @@ For this repository specifically:
   only for a tag, on demand, and in a PR that changes the packaging. Nothing else builds or tests a PR:
   the migration-snapshot test, the suites and the installer are worth exactly the run you did by
   hand, so the PR description says which suites were run and on which operating system.
-- **Plans and documentation:** a plan is `plan-<topic>.md` in `docs/roadmap/` — `proposed/` while
-  it is being written, `planned/` once the owner has approved it, `done/` after the implementation
-  merges; `git mv` the file and keep its name. Its gates are updated in place and are the record of
-  what was met and how it was proved (`docs/roadmap/done/plan-phase2-gates.md`), and its status line
-  names the ticket for anything still open. Code comments cite a plan by file name only, so moving
-  it touches no code. After a change, update `CLAUDE.md` first, then `README.md`, then the documents
-  the change touches.
-- **Code hygiene:** prefer a pattern already in the codebase; delete unused code outright instead
-  of keeping a compatibility shim; no error handling for states that cannot occur; no utility
-  written for a single call site.
+- **Plans** are named `plan-<topic>.md`; move one with `git mv` and keep its name. The gates of a plan
+  are updated in place and are the record of what was met and how it was proved
+  (`docs/roadmap/done/plan-phase2-gates.md`), and its status line names the ticket for anything still
+  open. Code comments cite a plan by file name only, so moving it touches no code.
 - **Never apply a migration with the ef CLI.** `dotnet ef database update` resolves its connection
   from `ConnectionStrings:DefaultConnection`, else `HANNIBAL_DB_CONNECTION` — which is what the
   live deployment uses — so run from a shell that has it set, the command migrates a machine

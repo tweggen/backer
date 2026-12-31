@@ -165,10 +165,10 @@ July 2026 outage, when an expired Azure client secret failed silently.
 
 ## What is not covered
 
-- No CI for builds or tests; they run by hand. The one workflow,
-  `.github/workflows/process.yml`, only checks that `NASSAU-PROCESS.md` was not
-  edited. Note that `BackerControl` is `net10.0-windows`, so a Linux runner
-  cannot build `Backer.sln` as a whole and would need a filtered project list.
+- No CI builds or tests the code of a PR; that is done by hand. `.github/workflows/process.yml` only
+  checks that `NASSAU-PROCESS.md` was not edited, and `package-linux.yml` builds the Debian package for a tag, on
+  demand, and in a PR that changes the packaging. Note that `BackerControl` is `net10.0-windows`, so a
+  Linux runner cannot build `Backer.sln` as a whole and would need a filtered project list.
 - The Blazor frontend (`Poe`) and the Avalonia desktop app (`YourBacker`) have
   no tests.
 - `external/OAuth2.Tests` (the submodule's own NUnit suite) is not part of
