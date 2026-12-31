@@ -1,4 +1,4 @@
-<!-- Compiled by bahamas: process nassau 1.1.0, binding house. Do not edit; change the source and run bahamas sync. -->
+<!-- Compiled by bahamas: process nassau 2.0.0, binding house. Do not edit; change the source and run bahamas sync. -->
 
 # Nassau Process
 
@@ -37,7 +37,9 @@ conversation is lost at the next context compaction.
 - **Reviewer.** A different subagent (currently Fable). It is read-only. It returns **GREEN**, or
   numbered required changes, each with a file and line, a reason and a fix, plus optional nits
   kept apart. It proves tests have teeth by sabotaging the code on a scratch copy outside the
-  worktree. Review repeats until GREEN.
+  worktree. Review repeats until GREEN. Asked instead for an unanchored reading of a plan
+  (§3), it returns its own answer and the claims about the system that answer rests
+  on, each with its file — not a verdict.
 
 ## 3. Ticket lifecycle
 
@@ -62,6 +64,23 @@ conversation is lost at the next context compaction.
    date. It cites files and the `origin/main` commit it was written against, not line numbers, and
    carries no effort estimates. Split it into step tickets, each with gates that say when it is
    done.
+   - **A plan document lists the premises it rests on:** every claim about how the system behaves
+     today that the plan is built on, each with how it was checked — what was read or run — or the
+     words *not verified*. A premise marked *not verified* becomes an open question for the owner,
+     or a step whose gate verifies it before anything depends on it. The first round on the
+     document re-checks every premise, and a claim about current behaviour that the plan relies on
+     but does not list is a required change.
+   - **A plan document gets one unanchored reading,** before the first round on the document and
+     before it goes to the owner. A reviewer that has not seen the plan gets the question and the
+     code at the `origin/main` commit the plan cites — not the plan, not its branch, and not the
+     coordinator's findings on the ticket, which it is neither given nor looks up; here
+     §7's consult-first rule does not apply. The question states the goal or the symptom, never the
+     diagnosis, and the plan quotes it verbatim: a question that states one of the plan's premises
+     voids the reading. This reading is not one of the three rounds. The plan records its answer
+     and every difference from the plan's own premises with how each was settled, citing code; a
+     difference that cannot be settled by pointing at code is an open question for the owner, not
+     the plan author's call. A reviewer handed the conclusion mostly checks the document against
+     itself.
 6. **Implement, then review.** Run the suites the repository's `CLAUDE.md` names, against the
    current `origin/main`. Review until GREEN is required for code, migrations, CI, installers,
    hooks, and any plan this repository will implement. For documentation, parked seeds and
@@ -78,6 +97,11 @@ alone starts from `origin/main` once the earlier one has merged. Branches are no
 meets acceptance criteria from several tickets. Name the branch after one of them, claim every
 ticket and record that branch on it, list each ticket and the acceptance criteria it covers in the PR
 description, and move them all to Done once the PR has merged.
+
+**A plan is a file in `docs/roadmap/`:** in `proposed/` while it is being written, in `planned/` once the owner has
+approved it, and in `done/` after the implementation has merged. Move the file, and leave no copy behind.
+
+**After a change, update the documents** in this order: `CLAUDE.md`, `README.md`, then the documents that the change touches.
 
 ## 4. Commits and pull requests
 
@@ -102,7 +126,7 @@ description, and move them all to Done once the PR has merged.
   is in `origin/main`: `gh pr view <pr> --repo tweggen/backer --json state,mergedAt,mergeCommit`, then
   `git merge-base --is-ancestor <mergeCommit> origin/main`.
 - **Re-import changed docs when the session start asks.**
-  The thinktank `SessionStart` digest names the imported files a merge changed (CYB-397).
+  The thinktank `SessionStart` digest names the imported files a merge changed.
   Run `/thinktank-extract <path>` on each, from `main`, so thinktank does not
   keep serving the old text.
 - **Before saying a fix is live,** compare the deployed build's revision with the merge commit
@@ -111,6 +135,10 @@ description, and move them all to Done once the PR has merged.
 ## 6. Safety
 
 - Never touch another session's worktree or branch.
+- **Before you check out a branch that another person or session wrote,** read what it changes in the files
+  that a harness runs by itself: hooks, settings, skills, subagents and MCP servers, such as `.mcp.json` and everything
+  below `.claude/`. A hook runs as soon as a session starts in the branch, and not every kind of session asks
+  first. If the pull request does not explain such a change, do not check the branch out, and ask the owner.
 - Before deleting or overwriting anything, look at it. Ask first before anything that is hard to
   undo or that is visible outside the session.
 - Never kill processes by a pattern broad enough to hit a running test host or another session.
@@ -146,8 +174,15 @@ status reports short. The owner reads the first lines.
   instead. Use the tracker's own API if Crew fails. Use `gh api` if `gh pr` fails. A failure that keeps recurring gets one ticket, not a
   note every time.
 - **CI is red in jobs the branch did not touch:** check whether `main` is red too
-  (`gh run list --repo tweggen/backer --branch main`), and whether the jobs ran at all. Use `gh api` if `gh run` or `gh pr checks` fails. Record the finding in the PR.
+  (`gh run list --repo tweggen/backer --branch <branch>`), and whether the jobs ran at all. Use `gh api` if `gh run` or `gh pr checks` fails. Record the finding in the PR.
   Do not re-push to retrigger.
+
+## 10. Code hygiene
+
+- Prefer a pattern that is already in the codebase.
+- Delete unused code outright instead of keeping a compatibility shim.
+- Handle no errors for states that cannot occur.
+- Write no utility for a single call site.
 
 ## Changing this file
 
@@ -155,7 +190,7 @@ This text is compiled. Change its source in the repository `nassau-process`, by 
 file, and record the reason in thinktank. A rule that is specific
 to one repository goes in that repository's `CLAUDE.md`, not here.
 
-**Whoever reviews a pull request that changes `.bahamas.toml` checks the source, the binding and the
-repository name in it,** and that no other parameter was added without a reason. These values decide
+**Whoever reviews a pull request that changes `.bahamas.toml` checks the source, the binding, the profile, the
+overlays and the repository name in it,** and that no other parameter was added without a reason. These values decide
 what agents are told, and parameters are copied into this text. A green check only shows that the
 text fits them, not that they are right.
