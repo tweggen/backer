@@ -630,7 +630,8 @@ public class RCloneService : BackgroundService
         }
         catch (OperationCanceledException)
         {
-            // It may still be writing. The server frees the folders after some time without a report.
+            // It may still be writing. The server frees the folders after some time without a report,
+            // and we our slot: better some connections too many than no more backups.
             _logger.LogWarning("rclone did not end the transfer of job {jobId} in time.", jobId);
             runningJob.Slot.Dispose(TimeSpan.FromMinutes(1));
             return;
@@ -1220,6 +1221,12 @@ public class RCloneService : BackgroundService
             }
 
             slot.Use(job);
+            if (_jobSlots.ShallAskAgain(_options?.MaxSmbConnections))
+            {
+                // The job does without SMB, so those who found no room meanwhile need not wait for it to end.
+                _ = _triggerFetchJobAsync(cancellationToken);
+            }
+
             JobState jobState = _createJobState(job, slot, acquiredAt);
 
             /*

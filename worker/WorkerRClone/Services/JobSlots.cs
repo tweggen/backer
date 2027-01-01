@@ -11,8 +11,8 @@ public class JobSlots
 {
     public const int MaxJobs = 10;
 
-    // rclone closes unused connections after SmbProvider.IdleTimeout.
-    internal TimeSpan _smbTimeToClose = TimeSpan.FromSeconds(2);
+    // rclone closes unused connections after SmbProvider.IdleTimeout, one by one.
+    internal TimeSpan _smbTimeToClose = TimeSpan.FromSeconds(5);
 
     private readonly object _lo = new();
     private int _nJobs;
