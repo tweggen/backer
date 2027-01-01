@@ -10,6 +10,12 @@ public class SmbProvider : CredentialStorageProviderBase
 {
     public override string Technology => "smb";
 
+    /// <summary>
+    /// When rclone closes the connections it does not use. Usually after a minute, and until then
+    /// those of a finished job would count beside those of the next one, see JobSlots.
+    /// </summary>
+    public const string IdleTimeout = "1s";
+
     public SmbProvider(ILogger<SmbProvider> logger) 
         : base(logger) 
     { 
@@ -23,7 +29,8 @@ public class SmbProvider : CredentialStorageProviderBase
 
         var parameters = new Dictionary<string, string>
         {
-            ["type"] = "smb"
+            ["type"] = "smb",
+            ["idle_timeout"] = IdleTimeout
         };
 
         // Host is required for SMB

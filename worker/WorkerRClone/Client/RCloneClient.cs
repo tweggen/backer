@@ -238,7 +238,7 @@ public class RCloneClient
     }
     
     
-    public async Task<AsyncResult> SyncAsync(string uriFrom, string uriDest, CancellationToken cancellationToken)
+    public async Task<AsyncResult> SyncAsync(string uriFrom, string uriDest, Config config, CancellationToken cancellationToken)
     {
         /*
          * https://rclone.org/commands/rclone_sync/
@@ -251,10 +251,7 @@ public class RCloneClient
             _async = true,
             srcFs = uriFrom,
             dstFs = uriDest,
-            _config = new Config()
-            {
-                TPSLimit = 2
-            },
+            _config = config,
             _filter = Filter.ForTransfers
         };
 
@@ -307,7 +304,7 @@ public class RCloneClient
     }
     
     
-    public async Task<AsyncResult> CopyAsync(string uriFrom, string uriDest, CancellationToken cancellationToken)
+    public async Task<AsyncResult> CopyAsync(string uriFrom, string uriDest, Config config, CancellationToken cancellationToken)
     {
         /*
          * https://rclone.org/commands/rclone_copy/
@@ -321,10 +318,7 @@ public class RCloneClient
             srcFs = uriFrom,
             dstFs = uriDest,
             createEmptySrcDirs = true,
-            _config = new Config()
-            {
-                TPSLimit = 2
-            },
+            _config = config,
             _filter = Filter.ForTransfers
         };
         

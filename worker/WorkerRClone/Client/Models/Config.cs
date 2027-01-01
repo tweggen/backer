@@ -1,4 +1,6 @@
-﻿namespace WorkerRClone.Client.Models;
+﻿using System.Text.Json.Serialization;
+
+namespace WorkerRClone.Client.Models;
 
 public class Config
 {
@@ -15,4 +17,12 @@ public class Config
     public int verbose { get; set; } = 2;
     public int Retries { get; set; } = 3;
     public double TPSLimit { get; set; } = 0;
+
+    // rclone decides about those that are null.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? Transfers { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? Checkers { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? MultiThreadStreams { get; set; }
 }

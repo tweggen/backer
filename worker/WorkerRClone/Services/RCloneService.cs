@@ -37,7 +37,7 @@ public class RCloneService : BackgroundService
     private object _lo = new();
     
     private string _ownerId;
-    private int _nRunningJobs = 0;
+    internal readonly JobSlots _jobSlots = new();
     
     internal ILogger<RCloneService> _logger;
     private ProcessManager _processManager;
@@ -313,7 +313,8 @@ public class RCloneService : BackgroundService
                             _logger.LogError($"Exception while Startup in Execute Async: {e}");
                         }
                     }
-                    else if (DateTime.UtcNow - _lastJobPollUtc >= _jobPollInterval)
+                    else if (DateTime.UtcNow - _lastJobPollUtc >= _jobPollInterval
+                             || _jobSlots.ShallAskAgain(_options?.MaxSmbConnections))
                     {
                         /*
                          * Safety-net: periodically poll for jobs in case SignalR
@@ -443,6 +444,8 @@ public class RCloneService : BackgroundService
                             _runningJobs.Remove(runningJobInfo.RCloneJobId);
                         }
                     }
+
+                    runningJobInfo.Slot.Dispose();
 
                     if (runningJobInfo.FinalStatus.State == Job.JobState.DoneSuccess)
                     {
@@ -628,7 +631,9 @@ public class RCloneService : BackgroundService
         catch (OperationCanceledException)
         {
             // It may still be writing. The server frees the folders after some time without a report.
+            // We free our slot after a minute: better some connections too many than no more backups.
             _logger.LogWarning("rclone did not end the transfer of job {jobId} in time.", jobId);
+            runningJob.Slot.Dispose(TimeSpan.FromMinutes(1));
             return;
         }
         catch (Exception e)
@@ -636,6 +641,8 @@ public class RCloneService : BackgroundService
             // Without rclone, or if it does not know the job, there is no transfer.
             _logger.LogWarning("Unable to stop the transfer of job {jobId}: {message}", jobId, e.Message);
         }
+
+        runningJob.Slot.Dispose();
 
         if (state == null)
         {
@@ -1036,6 +1043,7 @@ public class RCloneService : BackgroundService
             runningJob = new RunningJobInfo
             {
                 Job = job,
+                Slot = js.Slot,
                 LastAcceptedAt = js.AcquiredAt,
                 SourceIsOAuth2 = await _isOAuth2StorageAsync(job.SourceEndpoint.Storage),
                 DestinationIsOAuth2 = await _isOAuth2StorageAsync(job.DestinationEndpoint.Storage)
@@ -1069,12 +1077,14 @@ public class RCloneService : BackgroundService
                 throw new OperationCanceledException("Somebody pressed \"Stop\", or rclone is being restarted.");
             }
 
+            var config = new Config { TPSLimit = 2 };
+            SmbLimit.Apply(job, config);
             AsyncResult? asyncResult;
             switch (job.Operation /* Rule.RuleOperation.Nop */)
             {
                 case Rule.RuleOperation.Copy:
                     asyncResult = await js.RCloneClient.CopyAsync(
-                        js.SourceEndpointState.Uri, js.DestinationEndpointState.Uri, 
+                        js.SourceEndpointState.Uri, js.DestinationEndpointState.Uri, config,
                         cancellationToken);
                     break;
                 default:
@@ -1085,7 +1095,7 @@ public class RCloneService : BackgroundService
                     break;
                 case Rule.RuleOperation.Sync:
                     asyncResult = await js.RCloneClient.SyncAsync(
-                        js.SourceEndpointState.Uri, js.DestinationEndpointState.Uri,
+                        js.SourceEndpointState.Uri, js.DestinationEndpointState.Uri, config,
                         cancellationToken);
                     break;
 
@@ -1126,7 +1136,7 @@ public class RCloneService : BackgroundService
     }
 
 
-    private JobState _createJobState(Job job, DateTime acquiredAt)
+    private JobState _createJobState(Job job, JobSlots.Slot slot, DateTime acquiredAt)
     {
         if (null == _rcloneHttpClient)
         {
@@ -1139,6 +1149,7 @@ public class RCloneService : BackgroundService
         JobState js = new()
         {
             Job = job,
+            Slot = slot,
             AcquiredAt = acquiredAt,
             HttpClient = httpClient,
             RCloneClient = rCloneClient 
@@ -1168,24 +1179,16 @@ public class RCloneService : BackgroundService
             return;
         }
 
+        // Whoever ends the job gives it back, as soon as the job is one of _runningJobs.
+        var slot = _jobSlots.TryTake(_options?.MaxSmbConnections);
+        if (slot == null)
+        {
+            _logger.LogDebug("RCloneService: Enough parallel jobs, asking for more when one has ended.");
+            return;
+        }
+
         try
         {
-            /*
-             * Check for the maximum of concurrent jobs.
-             */
-            lock (_lo)
-            {
-                // TXWTODO: Read this from config.
-                if (_nRunningJobs >= 10)
-                {
-                    /*
-                    * This is too much, I will not execute it now.
-                    */
-                    _logger.LogDebug("RCloneService: Too many parallel jobs, refusing to fetch more.");
-                    return;
-                }
-            }
-
             /*
              * Then get the next job.
              */
@@ -1213,10 +1216,18 @@ public class RCloneService : BackgroundService
                 /*
                  * There is not any job available, go asleep.
                  */
+                slot.Dispose();
                 return;
             }
 
-            JobState jobState = _createJobState(job, acquiredAt);
+            slot.Use(job);
+            if (_jobSlots.ShallAskAgain(_options?.MaxSmbConnections))
+            {
+                // There is room left beside this job, so those who found none meanwhile need not wait for it to end.
+                _ = _triggerFetchJobAsync(cancellationToken);
+            }
+
+            JobState jobState = _createJobState(job, slot, acquiredAt);
 
             /*
              * Execute the job, remember the result.
@@ -1249,6 +1260,8 @@ public class RCloneService : BackgroundService
                     _logger.LogError($"Exception executing job: {e}");
                 }
 
+                slot.Dispose();
+
                 /*
                  * Report back the error.
                  */
@@ -1265,6 +1278,7 @@ public class RCloneService : BackgroundService
         }
         catch (Exception e)
         {
+            slot.Dispose();
             _logger.LogError($"Exception getting job: {e}");
         }
     }
