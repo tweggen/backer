@@ -11,6 +11,7 @@
 | `RClonePath` | `string?` | Path to the rclone executable |
 | `RCloneOptions` | `string?` | CLI options passed to rclone. Flags for its remote control (`--rc-addr`, `--rc-user`, `--rc-pass`, `--rc-htpasswd`, `--rc-no-auth`) are taken out: the agent decides those itself |
 | `ComputerId` | `string?` | Written by the agent itself, see [which computer a folder is on](#which-computer-a-folder-is-on). Read only from `config.json` |
+| `MaxSmbConnections` | `int?` | How many connections all jobs together may have to SMB servers, 10 if not set. See [jobs at the same time](#jobs-at-the-same-time) |
 | `UrlSignalR` | `string?` | Must be set, but the agent connects to `HannibalServiceClient:BaseUrl` |
 | `Autostart` | `bool` | Whether to begin rclone operations automatically on startup |
 
@@ -65,6 +66,22 @@ Sources are listed lowest to highest precedence:
 - **`Load()`**: reads back what `Save` wrote, without the other sources
 - **`Update(change)`**: changes some of it and keeps the rest
 - The `PUT /config` endpoint in `Program.cs` calls `configHelper.Update()` — this is how YourBacker (the desktop app) writes configuration to the agent
+
+## Jobs at the same time
+
+An agent runs up to 10 rclone jobs at once. Fewer if they use SMB: an SMB server starts one process for
+each connection, and a small NAS does not survive many of them.
+
+- `RCloneService:MaxSmbConnections` is the limit for all SMB servers together, **10** if not set. A job with
+  SMB needs up to 5, so that means two such jobs at once; 20 would be four. Less than 5 counts as 5.
+- While there is no room for another job with SMB, the agent asks for no job at all, also not for one
+  without SMB, because the server decides which one it would get.
+- Each agent has its own limit. With agents on three computers, a NAS can get three times as many connections.
+- Within a job with SMB, rclone transfers fewer files at once than usual: 3 from a NAS, 2 to a NAS, 1 from NAS
+  to NAS. Flags for that in `RCloneOptions` only count for jobs without SMB.
+
+To change it, set it in `config.json` and restart the agent:
+`{ "RCloneService": { …, "MaxSmbConnections": 20 } }`.
 
 ## The agent on Linux (Debian package)
 

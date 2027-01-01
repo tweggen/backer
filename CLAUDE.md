@@ -305,6 +305,9 @@ Located in `worker/WorkerRClone/Services/Providers/`:
 - `RCloneService:SkipJobAcquisition` - agent logs in, connects and starts rclone
   but never acquires jobs, rclone or git, nor makes its computer known (for smoke tests beside
   the user's live agents); `GitWorker:SkipJobAcquisition` gates only the git worker
+- `RCloneService:MaxSmbConnections` - how many connections all jobs of an agent together may have to SMB
+  servers, default 10, in shares of 5 per job (`SmbLimit`, `JobSlots`). An SMB server has one process per
+  connection. rclone's `--max-connections` does not limit them
 - rclone is always the agent's own process, on a free loopback port with a new login at every start.
   `RCloneService:RCloneUrl` (with the login in it) is for tests only
 

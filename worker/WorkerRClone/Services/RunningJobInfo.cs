@@ -5,6 +5,7 @@ namespace WorkerRClone.Services;
 public class RunningJobInfo
 {
     public required Job Job { get; init; }
+    public required JobSlots.Slot Slot { get; init; }
     public int RCloneJobId { get; set; }
 
     /**

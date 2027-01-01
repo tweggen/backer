@@ -104,7 +104,7 @@ public class RCloneStubContractTests
         await using var stub = await RCloneStub.StartAsync();
         var client = new RCloneClient(stub.CreateClient());
 
-        var started = await client.CopyAsync("src:/from", "dst:/to", CancellationToken.None);
+        var started = await client.CopyAsync("src:/from", "dst:/to", new Config(), CancellationToken.None);
         started.jobid.Should().BeGreaterThan(0);
 
         var status = await client.GetJobStatusAsync(started.jobid, CancellationToken.None);
@@ -121,7 +121,7 @@ public class RCloneStubContractTests
         await using var stub = await RCloneStub.StartAsync();
         var client = new RCloneClient(stub.CreateClient());
 
-        var sync = await client.SyncAsync("src:/from", "dst:/to", CancellationToken.None);
+        var sync = await client.SyncAsync("src:/from", "dst:/to", new Config(), CancellationToken.None);
         var noop = await client.NoopAsync(CancellationToken.None);
 
         sync.jobid.Should().BeGreaterThan(0);
@@ -237,7 +237,7 @@ public class RCloneStubContractTests
 
         stub.Script.EnqueueFailure("directory not found");
 
-        var started = await client.CopyAsync("src:/from", "dst:/to", CancellationToken.None);
+        var started = await client.CopyAsync("src:/from", "dst:/to", new Config(), CancellationToken.None);
         var status = await client.GetJobStatusAsync(started.jobid, CancellationToken.None);
 
         status.finished.Should().BeTrue();
@@ -271,7 +271,7 @@ public class RCloneStubContractTests
 
         stub.Script.EnqueueSlowSuccess(polls: 2);
 
-        var started = await client.CopyAsync("src:/from", "dst:/to", CancellationToken.None);
+        var started = await client.CopyAsync("src:/from", "dst:/to", new Config(), CancellationToken.None);
 
         (await client.GetJobStatusAsync(started.jobid, CancellationToken.None)).finished.Should().BeFalse();
         (await client.GetJobStatusAsync(started.jobid, CancellationToken.None)).finished.Should().BeFalse();
@@ -289,7 +289,7 @@ public class RCloneStubContractTests
 
         stub.Script.EnqueueStall();
 
-        var started = await client.CopyAsync("src:/from", "dst:/to", CancellationToken.None);
+        var started = await client.CopyAsync("src:/from", "dst:/to", new Config(), CancellationToken.None);
 
         for (var i = 0; i < 5; i++)
         {
@@ -307,9 +307,9 @@ public class RCloneStubContractTests
         stub.Script.EnqueueFailure("first fails");
         stub.Script.EnqueueStall();
 
-        var first = await client.CopyAsync("src:/1", "dst:/1", CancellationToken.None);
-        var second = await client.CopyAsync("src:/2", "dst:/2", CancellationToken.None);
-        var third = await client.CopyAsync("src:/3", "dst:/3", CancellationToken.None);
+        var first = await client.CopyAsync("src:/1", "dst:/1", new Config(), CancellationToken.None);
+        var second = await client.CopyAsync("src:/2", "dst:/2", new Config(), CancellationToken.None);
+        var third = await client.CopyAsync("src:/3", "dst:/3", new Config(), CancellationToken.None);
 
         (await client.GetJobStatusAsync(first.jobid, CancellationToken.None)).error
             .Should().Be("first fails");
@@ -326,7 +326,7 @@ public class RCloneStubContractTests
         var client = new RCloneClient(stub.CreateClient());
 
         stub.Script.EnqueueStall();
-        var started = await client.CopyAsync("src:/from", "dst:/to", CancellationToken.None);
+        var started = await client.CopyAsync("src:/from", "dst:/to", new Config(), CancellationToken.None);
 
         await client.StopJobAsync(started.jobid, CancellationToken.None);
 
@@ -363,7 +363,7 @@ public class RCloneStubContractTests
         await using var stub = await RCloneStub.StartAsync();
         var client = new RCloneClient(stub.CreateClient());
 
-        await client.CopyAsync("onedrive:/Backups/Daily", "nas:/DATA/Backups", CancellationToken.None);
+        await client.CopyAsync("onedrive:/Backups/Daily", "nas:/DATA/Backups", new Config(), CancellationToken.None);
 
         var recorded = await stub.WaitForRequestAsync("/sync/copy");
 
@@ -377,8 +377,8 @@ public class RCloneStubContractTests
         await using var stub = await RCloneStub.StartAsync();
         var client = new RCloneClient(stub.CreateClient());
 
-        await client.CopyAsync("src:/1", "dst:/1", CancellationToken.None);
-        await client.CopyAsync("src:/2", "dst:/2", CancellationToken.None);
+        await client.CopyAsync("src:/1", "dst:/1", new Config(), CancellationToken.None);
+        await client.CopyAsync("src:/2", "dst:/2", new Config(), CancellationToken.None);
 
         var second = await stub.WaitForRequestAsync("/sync/copy", count: 2);
 
@@ -394,7 +394,7 @@ public class RCloneStubContractTests
         var waiting = stub.WaitForRequestAsync("/sync/sync");
         waiting.IsCompleted.Should().BeFalse();
 
-        await client.SyncAsync("src:/late", "dst:/late", CancellationToken.None);
+        await client.SyncAsync("src:/late", "dst:/late", new Config(), CancellationToken.None);
 
         var recorded = await waiting;
         recorded.GetString("srcFs").Should().Be("src:/late");

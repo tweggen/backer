@@ -44,6 +44,11 @@ public class RCloneServiceOptions
      */
     public bool SkipJobAcquisition { get; set; }
 
+    /**
+     * How many connections all jobs together may have to SMB servers, see SmbLimit. Null for its default.
+     */
+    public int? MaxSmbConnections { get; set; }
+
     public string? UrlSignalR { get; set; }
 
     /**
@@ -68,7 +73,7 @@ public class RCloneServiceOptions
     {
         return $"BackerUsername = {BackerUsername}, UrlSignalR = {UrlSignalR}, RClonePath = {RClonePath}, "
                + $"ConfigDirectory = {ConfigDirectory}, SkipProcessStart = {SkipProcessStart}, "
-               + $"SkipJobAcquisition = {SkipJobAcquisition}, Autostart = {Autostart}";
+               + $"SkipJobAcquisition = {SkipJobAcquisition}, MaxSmbConnections = {MaxSmbConnections}, Autostart = {Autostart}";
     }
 
     public RCloneServiceOptions(RCloneServiceOptions o)
@@ -81,6 +86,7 @@ public class RCloneServiceOptions
         SkipProcessStart = o.SkipProcessStart;
         ConfigDirectory = o.ConfigDirectory;
         SkipJobAcquisition = o.SkipJobAcquisition;
+        MaxSmbConnections = o.MaxSmbConnections;
         UrlSignalR = o.UrlSignalR;
         Autostart = o.Autostart;
         ComputerId = o.ComputerId;

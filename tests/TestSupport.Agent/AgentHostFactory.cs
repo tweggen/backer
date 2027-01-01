@@ -317,6 +317,7 @@ public sealed class AgentHostFactory : WebApplicationFactory<BackerAgentHost>
                 ["RCloneService:ConfigDirectory"] = effective.ConfigDirectory,
                 ["RCloneService:SkipProcessStart"] = effective.SkipProcessStart ? "true" : "false",
                 ["RCloneService:SkipJobAcquisition"] = effective.SkipJobAcquisition ? "true" : "false",
+                ["RCloneService:MaxSmbConnections"] = effective.MaxSmbConnections?.ToString(),
                 ["RCloneService:Autostart"] = effective.Autostart ? "true" : "false",
 
                 ["GitWorker:GitPath"] = effectiveGit.GitPath,
@@ -430,6 +431,7 @@ public sealed class AgentHostFactory : WebApplicationFactory<BackerAgentHost>
         target.RCloneUrl = source.RCloneUrl;
         target.SkipProcessStart = source.SkipProcessStart;
         target.SkipJobAcquisition = source.SkipJobAcquisition;
+        target.MaxSmbConnections = source.MaxSmbConnections;
         target.ConfigDirectory = source.ConfigDirectory;
         target.UrlSignalR = source.UrlSignalR;
         target.Autostart = source.Autostart;
